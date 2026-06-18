@@ -13,11 +13,16 @@ import {
   Upload,
   Trash2,
   Shield,
+  QrCode,
+  UserCheck,
+  UserPlus,
 } from 'lucide-react';
 import { useAppStore } from '@/store';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card';
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/Card';
+import { Modal } from '@/components/ui/Modal';
+import { showToast } from '@/components/ui/Toast';
 import { cn } from '@/lib/utils';
 import type { ActivityTheme, Activity } from '@/types';
 
@@ -66,6 +71,10 @@ export default function Management() {
     registrations,
     toggleCheckIn,
     createActivity,
+    searchRegistrations,
+    checkInByPhone,
+    getActivityWaitlist,
+    promoteWaitlistToRegistration,
   } = useAppStore();
 
   const [activeTab, setActiveTab] = useState<TabKey>('activities');
@@ -75,6 +84,11 @@ export default function Management() {
   const [showSuccess, setShowSuccess] = useState(false);
   const [formData, setFormData] = useState<ActivityFormData>(initialFormData);
   const [newBook, setNewBook] = useState('');
+
+  const [registrationSearchQuery, setRegistrationSearchQuery] = useState('');
+  const [showScanModal, setShowScanModal] = useState(false);
+  const [showManualModal, setShowManualModal] = useState(false);
+  const [manualPhone, setManualPhone] = useState('');
 
   const isStaff = currentRole === 'staff';
 
@@ -94,9 +108,18 @@ export default function Management() {
   );
 
   const activityRegistrations = useMemo(
-    () => registrations.filter((r) => r.activityId === selectedActivityId),
-    [registrations, selectedActivityId]
+    () =>
+      registrationSearchQuery.trim()
+        ? searchRegistrations(selectedActivityId, registrationSearchQuery)
+        : registrations.filter((r) => r.activityId === selectedActivityId),
+    [registrations, selectedActivityId, registrationSearchQuery, searchRegistrations]
   );
+
+  const activityWaitlist = useMemo(() => {
+    return getActivityWaitlist(selectedActivityId).sort(
+      (a, b) => new Date(a.joinedAt).getTime() - new Date(b.joinedAt).getTime()
+    );
+  }, [selectedActivityId, getActivityWaitlist]);
 
   const checkedInCount = activityRegistrations.filter((r) => r.isCheckedIn).length;
   const attendanceRate =
@@ -142,6 +165,7 @@ export default function Management() {
       }
     });
     setSelectedRegistrations(new Set());
+    showToast({ message: '批量签到成功', type: 'success' });
   };
 
   const handleExportCSV = () => {
@@ -210,6 +234,50 @@ export default function Management() {
       setShowSuccess(false);
       setActiveTab('activities');
     }, 1500);
+  };
+
+  const handleSimulateScan = () => {
+    const uncheckedRegs = registrations.filter(
+      (r) => r.activityId === selectedActivityId && !r.isCheckedIn
+    );
+    if (uncheckedRegs.length === 0) {
+      showToast({ message: '没有待签到的会员', type: 'info' });
+      return;
+    }
+    const randomReg = uncheckedRegs[Math.floor(Math.random() * uncheckedRegs.length)];
+    toggleCheckIn(randomReg.id);
+    setShowScanModal(false);
+    showToast({ message: `${randomReg.memberName} 签到成功`, type: 'success' });
+  };
+
+  const handleManualCheckIn = () => {
+    if (!manualPhone.trim()) {
+      showToast({ message: '请输入手机号', type: 'error' });
+      return;
+    }
+    const result = checkInByPhone(selectedActivityId, manualPhone);
+    if (!result) {
+      showToast({ message: '未找到该手机号的报名记录', type: 'error' });
+      return;
+    }
+    if (result.isCheckedIn && !registrations.find((r) => r.id === result.id)?.isCheckedIn) {
+      showToast({ message: `${result.memberName} 签到成功`, type: 'success' });
+    } else if (result.isCheckedIn) {
+      showToast({ message: `${result.memberName} 已签到`, type: 'info' });
+    } else {
+      showToast({ message: `${result.memberName} 签到成功`, type: 'success' });
+    }
+    setManualPhone('');
+    setShowManualModal(false);
+  };
+
+  const handlePromoteWaitlist = (waitlistId: string) => {
+    const success = promoteWaitlistToRegistration(waitlistId);
+    if (success) {
+      showToast({ message: '已成功转成正式报名', type: 'success' });
+    } else {
+      showToast({ message: '转正式报名失败，请检查活动名额', type: 'error' });
+    }
   };
 
   if (!isStaff) {
@@ -382,6 +450,7 @@ export default function Management() {
               onChange={(e) => {
                 setSelectedActivityId(e.target.value);
                 setSelectedRegistrations(new Set());
+                setRegistrationSearchQuery('');
               }}
               className="flex-1 max-w-md px-4 py-2.5 rounded-lg border border-warm-brown-200 bg-white text-warm-brown-800 focus:outline-none focus:ring-2 focus:ring-warm-brown-400 focus:border-warm-brown-400 transition-all duration-200"
             >
@@ -391,6 +460,30 @@ export default function Management() {
                 </option>
               ))}
             </select>
+          </div>
+
+          <div className="space-y-4">
+            <div className="relative flex-1 max-w-md">
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-warm-brown-400" />
+              <input
+                type="text"
+                placeholder="搜索姓名或手机号快速定位..."
+                value={registrationSearchQuery}
+                onChange={(e) => setRegistrationSearchQuery(e.target.value)}
+                className="w-full pl-10 pr-4 py-2.5 rounded-lg border border-warm-brown-200 bg-white text-warm-brown-800 placeholder:text-warm-brown-400 focus:outline-none focus:ring-2 focus:ring-warm-brown-400 focus:border-warm-brown-400 transition-all duration-200"
+              />
+            </div>
+
+            <div className="flex items-center gap-3">
+              <Button variant="secondary" onClick={() => setShowScanModal(true)}>
+                <QrCode className="w-4 h-4" />
+                扫码核销
+              </Button>
+              <Button variant="primary" onClick={() => setShowManualModal(true)}>
+                <UserCheck className="w-4 h-4" />
+                手动核销
+              </Button>
+            </div>
           </div>
 
           {currentActivity && (
@@ -536,6 +629,95 @@ export default function Management() {
               </table>
             </div>
           </Card>
+
+          {activityWaitlist.length > 0 && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <UserPlus className="w-5 h-5 text-warm-brown-600" />
+                  候补名单（{activityWaitlist.filter((w) => !w.convertedToRegistration).length}人）
+                </CardTitle>
+                <CardDescription>
+                  有人取消报名时，系统将按候补顺序自动转成正式报名
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="pt-0">
+                <div className="overflow-x-auto">
+                  <table className="w-full">
+                    <thead>
+                      <tr className="bg-warm-brown-500 text-white">
+                        <th className="text-left font-medium text-sm px-4 py-3.5 w-16">候补序号</th>
+                        <th className="text-left font-medium text-sm px-4 py-3.5">会员姓名</th>
+                        <th className="text-left font-medium text-sm px-4 py-3.5">手机号</th>
+                        <th className="text-left font-medium text-sm px-4 py-3.5">候补时间</th>
+                        <th className="text-left font-medium text-sm px-4 py-3.5">状态</th>
+                        <th className="text-left font-medium text-sm px-4 py-3.5">操作</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {activityWaitlist.map((entry, idx) => (
+                        <tr
+                          key={entry.id}
+                          className={cn(
+                            'border-b border-warm-brown-100 transition-colors duration-150 hover:bg-cream-50',
+                            idx % 2 === 1 && 'bg-cream-50',
+                            entry.convertedToRegistration && 'opacity-50'
+                          )}
+                        >
+                          <td className="px-4 py-3">
+                            <span className="font-medium text-warm-brown-800">{idx + 1}</span>
+                          </td>
+                          <td className="px-4 py-3">
+                            <span
+                              className={cn(
+                                'font-medium',
+                                entry.convertedToRegistration ? 'text-warm-brown-500 line-through' : 'text-warm-brown-800'
+                              )}
+                            >
+                              {entry.memberName}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3">
+                            <span className="text-warm-brown-600 text-sm">{entry.memberPhone}</span>
+                          </td>
+                          <td className="px-4 py-3">
+                            <span className="text-warm-brown-600 text-sm">{entry.joinedAt}</span>
+                          </td>
+                          <td className="px-4 py-3">
+                            <Badge
+                              className={cn(
+                                entry.convertedToRegistration
+                                  ? 'bg-warm-brown-100 text-warm-brown-600 border-warm-brown-200'
+                                  : 'bg-burnt-sienna-100 text-burnt-sienna-700 border-burnt-sienna-200'
+                              )}
+                            >
+                              {entry.convertedToRegistration ? '已转正式' : '等待中'}
+                            </Badge>
+                          </td>
+                          <td className="px-4 py-3">
+                            {!entry.convertedToRegistration ? (
+                              <Button
+                                size="sm"
+                                variant="primary"
+                                onClick={() => handlePromoteWaitlist(entry.id)}
+                              >
+                                <UserPlus className="w-3.5 h-3.5" />
+                                转正式
+                              </Button>
+                            ) : (
+                              <span className="text-warm-brown-400 text-sm">
+                                {entry.convertedAt}
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </CardContent>
+            </Card>
+          )}
         </div>
       )}
 
@@ -819,6 +1001,65 @@ export default function Management() {
           </Card>
         </div>
       )}
+
+      <Modal open={showScanModal} onClose={() => setShowScanModal(false)} title="扫码核销">
+        <div className="flex flex-col items-center gap-5">
+          <div className="w-56 h-56 rounded-xl border-2 border-dashed border-warm-brown-300 bg-cream-50 flex items-center justify-center">
+            <div className="text-center">
+              <QrCode className="w-16 h-16 text-warm-brown-400 mx-auto mb-3" />
+              <p className="text-sm text-warm-brown-500">将二维码对准扫码框</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+            <Button variant="secondary" onClick={() => setShowScanModal(false)}>
+              取消
+            </Button>
+            <Button variant="primary" onClick={handleSimulateScan}>
+              <Check className="w-4 h-4" />
+              模拟扫码签到
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal open={showManualModal} onClose={() => setShowManualModal(false)} title="手动核销">
+        <div className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-warm-brown-700 mb-1.5">
+              会员手机号
+            </label>
+            <input
+              type="text"
+              value={manualPhone}
+              onChange={(e) => setManualPhone(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleManualCheckIn();
+                }
+              }}
+              placeholder="请输入手机号"
+              className="w-full px-4 py-2.5 rounded-lg border border-warm-brown-200 bg-white text-warm-brown-800 placeholder:text-warm-brown-400 focus:outline-none focus:ring-2 focus:ring-warm-brown-400 focus:border-warm-brown-400 transition-all duration-200"
+              autoFocus
+            />
+          </div>
+          <div className="flex items-center justify-end gap-3 pt-2">
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setManualPhone('');
+                setShowManualModal(false);
+              }}
+            >
+              取消
+            </Button>
+            <Button variant="primary" onClick={handleManualCheckIn}>
+              <UserCheck className="w-4 h-4" />
+              确认签到
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

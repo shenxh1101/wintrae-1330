@@ -6,10 +6,12 @@ import { Tag } from "@/components/ui/Tag";
 import { Button } from "@/components/ui/Button";
 import ActivityCard from "@/components/ActivityCard";
 import { useAppStore } from "@/store";
+import { showToast } from "@/components/ui/Toast";
 import {
   User,
   Star,
   Calendar,
+  CalendarDays,
   MapPin,
   Heart,
   Ticket,
@@ -19,7 +21,7 @@ import {
   UserCircle,
   Bell,
 } from "lucide-react";
-import type { ActivityStatus, MemberLevel } from "@/types";
+import type { ActivityStatus, MemberLevel, Activity, ReminderType } from "@/types";
 import { cn } from "@/lib/utils";
 
 type TabType = "registrations" | "favorites" | "reminders";
@@ -437,30 +439,174 @@ function FavoritesTab() {
   );
 }
 
-function RemindersTab() {
+function ReminderActivityItem({
+  activity,
+  onCancel,
+}: {
+  activity: Activity;
+  onCancel: () => void;
+}) {
   const navigate = useNavigate();
-  const activities = useAppStore((s) => s.activities);
-  const activityReminders = useAppStore((s) => s.activityReminders);
-  const toggleReminder = useAppStore((s) => s.toggleReminder);
 
-  const reminderActivities = useMemo(() => {
-    return activities.filter((a) => activityReminders[a.id] === true);
-  }, [activities, activityReminders]);
-
-  const handleDetail = (activityId: string) => {
-    navigate(`/activity/${activityId}`);
+  const handleDetail = () => {
+    navigate(`/activity/${activity.id}`);
   };
 
   return (
-    <div className="space-y-4">
-      <h2 className="font-serif text-xl font-semibold text-warm-brown-800">
-        我的提醒
-        <span className="ml-2 text-sm font-normal text-warm-brown-500">
-          共 {reminderActivities.length} 个活动
-        </span>
-      </h2>
+    <Card className="overflow-hidden">
+      <div className="flex flex-col sm:flex-row">
+        <div className="sm:w-40 flex-shrink-0">
+          <img
+            src={activity.posterUrl}
+            alt={activity.title}
+            className="w-full h-32 sm:h-full object-cover"
+          />
+        </div>
+        <div className="flex-1 p-5 flex flex-col sm:flex-row sm:items-center gap-4">
+          <div className="flex-1 min-w-0">
+            <h3 className="font-serif text-lg font-semibold text-warm-brown-800 leading-snug mb-2 truncate">
+              {activity.title}
+            </h3>
+            <div className="flex flex-wrap items-center gap-2 mb-3">
+              <Tag>{activity.theme}</Tag>
+            </div>
+            <div className="flex items-center gap-1.5 text-sm text-warm-brown-600">
+              <Calendar className="w-3.5 h-3.5 text-warm-brown-500 flex-shrink-0" />
+              <span>{activity.date} {activity.time}</span>
+            </div>
+          </div>
 
-      {reminderActivities.length === 0 ? (
+          <div className="flex sm:flex-col items-center sm:items-end gap-3 sm:gap-2 sm:pl-4 sm:border-l sm:border-warm-brown-100">
+            <Badge variant={activity.status}>
+              {statusText[activity.status]}
+            </Badge>
+            <div className="flex gap-2">
+              <Button
+                variant="danger"
+                size="sm"
+                onClick={onCancel}
+              >
+                取消提醒
+              </Button>
+              <Button variant="secondary" size="sm" onClick={handleDetail}>
+                详情
+                <ChevronRight className="w-4 h-4" />
+              </Button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+function ReminderGroup({
+  title,
+  subtitle,
+  icon,
+  activities,
+  emptyText,
+  onCancelReminder,
+}: {
+  title: string;
+  subtitle: string;
+  icon: React.ElementType;
+  activities: Activity[];
+  emptyText: string;
+  onCancelReminder: (activityId: string) => void;
+}) {
+  const Icon = icon;
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center gap-2">
+        <div className="w-8 h-8 rounded-lg bg-warm-brown-100 flex items-center justify-center">
+          <Icon className="w-4 h-4 text-warm-brown-600" />
+        </div>
+        <div>
+          <h3 className="font-serif text-lg font-semibold text-warm-brown-800">{title}</h3>
+          <p className="text-xs text-warm-brown-500">{subtitle}</p>
+        </div>
+        <span className="ml-2 px-2 py-0.5 text-xs rounded-full bg-cream-100 text-warm-brown-600">
+          {activities.length} 个
+        </span>
+      </div>
+
+      {activities.length === 0 ? (
+        <Card>
+          <CardContent className="py-8 text-center">
+            <p className="text-warm-brown-500 text-sm">{emptyText}</p>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="space-y-3">
+          {activities.map((activity) => (
+            <ReminderActivityItem
+              key={activity.id}
+              activity={activity}
+              onCancel={() => onCancelReminder(activity.id)}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RemindersTab() {
+  const navigate = useNavigate();
+  const activities = useAppStore((s) => s.activities);
+  const activityReminderSettings = useAppStore((s) => s.activityReminderSettings);
+  const setReminder = useAppStore((s) => s.setReminder);
+  const currentMember = useAppStore((s) => s.currentMember);
+  const registrations = useAppStore((s) => s.registrations);
+
+  const { dayReminders, hourReminders } = useMemo(() => {
+    const dayList: Activity[] = [];
+    const hourList: Activity[] = [];
+
+    if (!currentMember) {
+      return { dayReminders: dayList, hourReminders: hourList };
+    }
+
+    const registeredActivityIds = new Set(
+      registrations
+        .filter((r) => r.memberId === currentMember.id)
+        .map((r) => r.activityId)
+    );
+
+    activities.forEach((activity) => {
+      if (!registeredActivityIds.has(activity.id)) return;
+      const reminderType = activityReminderSettings[activity.id];
+      if (reminderType === "1day") {
+        dayList.push(activity);
+      } else if (reminderType === "1hour") {
+        hourList.push(activity);
+      }
+    });
+
+    return { dayReminders: dayList, hourReminders: hourList };
+  }, [activities, activityReminderSettings, currentMember, registrations]);
+
+  const handleCancelReminder = (activityId: string) => {
+    setReminder(activityId, "none");
+    showToast({
+      message: "已取消提醒",
+      type: "info",
+    });
+  };
+
+  const totalReminders = dayReminders.length + hourReminders.length;
+
+  if (totalReminders === 0) {
+    return (
+      <div className="space-y-4">
+        <h2 className="font-serif text-xl font-semibold text-warm-brown-800">
+          我的提醒
+          <span className="ml-2 text-sm font-normal text-warm-brown-500">
+            共 0 个活动
+          </span>
+        </h2>
         <Card>
           <CardContent className="py-16 text-center">
             <Bell className="w-16 h-16 mx-auto text-warm-brown-300 mb-4" />
@@ -468,56 +614,38 @@ function RemindersTab() {
             <p className="text-sm text-warm-brown-400 mt-1">开启活动提醒，不错过精彩活动</p>
           </CardContent>
         </Card>
-      ) : (
-        <div className="space-y-4">
-          {reminderActivities.map((activity) => (
-            <Card key={activity.id} className="overflow-hidden">
-              <div className="flex flex-col sm:flex-row">
-                <div className="sm:w-40 flex-shrink-0">
-                  <img
-                    src={activity.posterUrl}
-                    alt={activity.title}
-                    className="w-full h-32 sm:h-full object-cover"
-                  />
-                </div>
-                <div className="flex-1 p-5 flex flex-col sm:flex-row sm:items-center gap-4">
-                  <div className="flex-1 min-w-0">
-                    <h3 className="font-serif text-lg font-semibold text-warm-brown-800 leading-snug mb-2 truncate">
-                      {activity.title}
-                    </h3>
-                    <div className="flex flex-wrap items-center gap-2 mb-3">
-                      <Tag>{activity.theme}</Tag>
-                    </div>
-                    <div className="flex items-center gap-1.5 text-sm text-warm-brown-600">
-                      <Calendar className="w-3.5 h-3.5 text-warm-brown-500 flex-shrink-0" />
-                      <span>{activity.date} {activity.time}</span>
-                    </div>
-                  </div>
+      </div>
+    );
+  }
 
-                  <div className="flex sm:flex-col items-center sm:items-end gap-3 sm:gap-2 sm:pl-4 sm:border-l sm:border-warm-brown-100">
-                    <Badge variant={activity.status}>
-                      {statusText[activity.status]}
-                    </Badge>
-                    <div className="flex gap-2">
-                      <Button
-                        variant="danger"
-                        size="sm"
-                        onClick={() => toggleReminder(activity.id)}
-                      >
-                        取消提醒
-                      </Button>
-                      <Button variant="secondary" size="sm" onClick={() => handleDetail(activity.id)}>
-                        详情
-                        <ChevronRight className="w-4 h-4" />
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </Card>
-          ))}
-        </div>
-      )}
+  return (
+    <div className="space-y-4">
+      <h2 className="font-serif text-xl font-semibold text-warm-brown-800">
+        我的提醒
+        <span className="ml-2 text-sm font-normal text-warm-brown-500">
+          共 {totalReminders} 个活动
+        </span>
+      </h2>
+
+      <div className="space-y-6">
+        <ReminderGroup
+          title="提前1天提醒"
+          subtitle="活动开始前24小时提醒"
+          icon={CalendarDays}
+          activities={dayReminders}
+          emptyText="暂无提前1天提醒"
+          onCancelReminder={handleCancelReminder}
+        />
+
+        <ReminderGroup
+          title="提前1小时提醒"
+          subtitle="活动开始前60分钟提醒"
+          icon={Clock}
+          activities={hourReminders}
+          emptyText="暂无提前1小时提醒"
+          onCancelReminder={handleCancelReminder}
+        />
+      </div>
     </div>
   );
 }

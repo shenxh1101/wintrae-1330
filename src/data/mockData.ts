@@ -1,4 +1,4 @@
-import type { Activity, Member, Registration, Statistics } from '@/types';
+import type { Activity, Member, Registration, Statistics, WaitlistItem } from '@/types';
 
 const POSTER_BASE = 'https://trae-api-cn.mchost.guru/api/ide/v1/text_to_image';
 const SIZE = 'landscape_4_3';
@@ -321,3 +321,43 @@ export const mockStatistics: Statistics = {
     { date: '06-19', rate: 85 },
   ],
 };
+
+export const mockWaitlist: WaitlistItem[] = [
+  {
+    id: 'wl-001',
+    activityId: 'act-003',
+    memberId: 'mem-003',
+    memberName: '王子豪',
+    memberPhone: '137****9012',
+    joinedAt: '2026-06-05 10:30:00',
+    convertedToRegistration: false,
+  },
+  {
+    id: 'wl-002',
+    activityId: 'act-003',
+    memberId: 'mem-005',
+    memberName: '刘晓明',
+    memberPhone: '135****7890',
+    joinedAt: '2026-06-06 14:20:00',
+    convertedToRegistration: false,
+  },
+  {
+    id: 'wl-003',
+    activityId: 'act-003',
+    memberId: 'mem-004',
+    memberName: '赵雅婷',
+    memberPhone: '136****3456',
+    joinedAt: '2026-06-07 09:15:00',
+    convertedToRegistration: true,
+    convertedAt: '2026-06-08 16:00:00',
+  },
+  {
+    id: 'wl-004',
+    activityId: 'act-004',
+    memberId: 'mem-001',
+    memberName: '陈思远',
+    memberPhone: '138****1234',
+    joinedAt: '2026-06-14 11:00:00',
+    convertedToRegistration: false,
+  },
+];

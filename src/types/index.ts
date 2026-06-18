@@ -6,6 +6,8 @@ export type MemberLevel = '普通会员' | '银卡会员' | '金卡会员';
 
 export type UserRole = 'member' | 'staff';
 
+export type ReminderType = 'none' | '1day' | '1hour';
+
 export interface Activity {
   id: string;
   title: string;
@@ -48,6 +50,17 @@ export interface Registration {
   checkedInAt?: string;
 }
 
+export interface WaitlistItem {
+  id: string;
+  activityId: string;
+  memberId: string;
+  memberName: string;
+  memberPhone: string;
+  joinedAt: string;
+  convertedToRegistration: boolean;
+  convertedAt?: string;
+}
+
 export interface ThemeDistribution {
   theme: string;
   count: number;
@@ -79,14 +92,20 @@ export interface Statistics {
   attendanceTrend: AttendanceTrend[];
 }
 
+export interface ReminderGroup {
+  '1day': Activity[];
+  '1hour': Activity[];
+}
+
 export interface AppState {
   activities: Activity[];
   members: Member[];
   currentMember: Member | null;
   registrations: Registration[];
+  waitlist: WaitlistItem[];
   currentRole: UserRole;
   statistics: Statistics;
-  activityReminders: Record<string, boolean>;
+  activityReminderSettings: Record<string, ReminderType>;
 }
 
 export interface AppActions {
@@ -100,18 +119,31 @@ export interface AppActions {
   setCurrentRole: (role: UserRole) => void;
   setCurrentMember: (memberId: string) => void;
   toggleReminder: (activityId: string) => void;
+  setReminder: (activityId: string, type: ReminderType) => void;
+  joinWaitlist: (activityId: string) => void;
+  leaveWaitlist: (activityId: string) => void;
+  promoteNextWaitlist: (activityId: string) => void;
+  promoteWaitlistToRegistration: (waitlistId: string) => boolean;
+  checkInByPhone: (activityId: string, phone: string) => Registration | null;
 }
 
 export interface AppSelectors {
   getActivityRegistrations: (activityId: string) => Registration[];
   getActivityRegisteredCount: (activityId: string) => number;
   computeStatistics: () => Statistics;
+  computeStatisticsByDateRange: (startDate?: string, endDate?: string) => Statistics;
   getThemeDistribution: () => ThemeDistribution[];
   getMemberRanking: () => MemberRanking[];
   getTotalRevenue: () => number;
   getAvgAttendanceRate: () => number;
   getMonthlyRevenue: () => MonthlyRevenue[];
   getAttendanceTrend: () => AttendanceTrend[];
+  getActivityWaitlist: (activityId: string) => WaitlistItem[];
+  isOnWaitlist: (memberId: string, activityId: string) => boolean;
+  getWaitlistPosition: (activityId: string, memberId: string) => number;
+  getReminderType: (activityId: string) => ReminderType;
+  getMemberReminders: (memberId: string) => ReminderGroup;
+  searchRegistrations: (activityId: string, query: string) => Registration[];
 }
 
 export type AppStore = AppState & AppActions & AppSelectors;

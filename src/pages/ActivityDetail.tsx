@@ -1,6 +1,7 @@
 import { useParams, useNavigate } from 'react-router-dom';
+import { useState } from 'react';
 import {
-  Calendar,
+  CalendarDays,
   Clock,
   MapPin,
   Users,
@@ -10,43 +11,81 @@ import {
   Heart,
   ArrowLeft,
   Check,
+  ChevronDown,
 } from 'lucide-react';
 import { useAppStore } from '@/store';
 import { Card, CardContent } from '@/components/ui/Card';
 import { Tag } from '@/components/ui/Tag';
 import { Button } from '@/components/ui/Button';
+import { Badge } from '@/components/ui/Badge';
 import { showToast } from '@/components/ui/Toast';
 import { cn } from '@/lib/utils';
+import type { ReminderType } from '@/types';
 
-function Toggle({
-  checked,
+function ReminderSelect({
+  value,
   onChange,
   disabled,
 }: {
-  checked: boolean;
-  onChange: (checked: boolean) => void;
+  value: ReminderType;
+  onChange: (value: ReminderType) => void;
   disabled?: boolean;
 }) {
+  const [isOpen, setIsOpen] = useState(false);
+
+  const options: { value: ReminderType; label: string }[] = [
+    { value: 'none', label: '不提醒' },
+    { value: '1day', label: '提前1天' },
+    { value: '1hour', label: '提前1小时' },
+  ];
+
+  const currentLabel = options.find((o) => o.value === value)?.label || '不提醒';
+
   return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      disabled={disabled}
-      onClick={() => onChange(!checked)}
-      className={cn(
-        'relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-warm-brown-400 focus:ring-offset-2',
-        checked ? 'bg-warm-brown' : 'bg-warm-brown-200',
-        disabled && 'opacity-50 cursor-not-allowed'
-      )}
-    >
-      <span
+    <div className="relative">
+      <button
+        type="button"
+        onClick={() => !disabled && setIsOpen(!isOpen)}
+        disabled={disabled}
         className={cn(
-          'pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out',
-          checked ? 'translate-x-5' : 'translate-x-0'
+          'flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-sm font-medium transition-colors duration-200',
+          disabled
+            ? 'bg-cream-100 border-warm-brown-200 text-warm-brown-400 cursor-not-allowed'
+            : 'bg-white border-warm-brown-300 text-warm-brown-700 hover:border-warm-brown-400 hover:bg-cream-50 focus:outline-none focus:ring-2 focus:ring-warm-brown-400 focus:ring-offset-2'
         )}
-      />
-    </button>
+      >
+        {currentLabel}
+        <ChevronDown className={cn('w-4 h-4 transition-transform duration-200', isOpen && 'rotate-180')} />
+      </button>
+      {isOpen && !disabled && (
+        <>
+          <div
+            className="fixed inset-0 z-10"
+            onClick={() => setIsOpen(false)}
+          />
+          <div className="absolute right-0 top-full mt-1.5 z-20 w-32 bg-white rounded-lg border border-warm-brown-200 shadow-warm-md overflow-hidden">
+            {options.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                onClick={() => {
+                  onChange(option.value);
+                  setIsOpen(false);
+                }}
+                className={cn(
+                  'w-full px-3 py-2 text-left text-sm transition-colors duration-150',
+                  value === option.value
+                    ? 'bg-warm-brown-50 text-warm-brown-700 font-medium'
+                    : 'text-warm-brown-600 hover:bg-cream-50'
+                )}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -58,11 +97,16 @@ export default function ActivityDetail() {
     state.activities.find((a) => a.id === id)
   );
   const currentMember = useAppStore((state) => state.currentMember);
-  const activityReminders = useAppStore((state) => state.activityReminders);
+  const registrations = useAppStore((state) => state.registrations);
+  const activityReminderSettings = useAppStore((state) => state.activityReminderSettings);
   const toggleFavorite = useAppStore((state) => state.toggleFavorite);
   const registerActivity = useAppStore((state) => state.registerActivity);
   const cancelRegistration = useAppStore((state) => state.cancelRegistration);
-  const toggleReminder = useAppStore((state) => state.toggleReminder);
+  const setReminder = useAppStore((state) => state.setReminder);
+  const joinWaitlist = useAppStore((state) => state.joinWaitlist);
+  const leaveWaitlist = useAppStore((state) => state.leaveWaitlist);
+  const isOnWaitlist = useAppStore((state) => state.isOnWaitlist);
+  const getWaitlistPosition = useAppStore((state) => state.getWaitlistPosition);
 
   if (!activity) {
     return (
@@ -79,11 +123,18 @@ export default function ActivityDetail() {
   }
 
   const isFavorited = currentMember?.favoriteActivities.includes(activity.id) || false;
-  const isRegistered = currentMember?.registeredActivities.includes(activity.id) || false;
-  const reminderEnabled = activityReminders[activity.id] || false;
+  const isRegistered = currentMember
+    ? registrations.some(
+        (r) => r.activityId === activity.id && r.memberId === currentMember.id
+      )
+    : false;
+  const onWaitlist = currentMember ? isOnWaitlist(currentMember.id, activity.id) : false;
+  const waitlistPosition = currentMember ? getWaitlistPosition(activity.id, currentMember.id) : -1;
+  const reminderType: ReminderType = activityReminderSettings[activity.id] || 'none';
   const isFull = activity.registeredCount >= activity.capacity;
   const isEnded = activity.status === 'ended';
   const remaining = activity.capacity - activity.registeredCount;
+  const canSetReminder = isRegistered || onWaitlist;
 
   const handleToggleFavorite = () => {
     toggleFavorite(activity.id);
@@ -123,6 +174,52 @@ export default function ActivityDetail() {
     }
     cancelRegistration(activity.id);
     showToast({ message: '已取消报名', type: 'info' });
+  };
+
+  const handleJoinWaitlist = () => {
+    if (!currentMember) return;
+    if (isEnded) {
+      showToast({ message: '活动已结束，无法加入候补', type: 'error' });
+      return;
+    }
+    if (!isFull) {
+      showToast({ message: '活动尚未满员，可直接报名', type: 'error' });
+      return;
+    }
+    if (isRegistered) {
+      showToast({ message: '您已报名该活动', type: 'error' });
+      return;
+    }
+    if (onWaitlist) {
+      showToast({ message: '您已在候补队列中', type: 'error' });
+      return;
+    }
+    joinWaitlist(activity.id);
+    showToast({ message: '已加入候补队列', type: 'success' });
+  };
+
+  const handleLeaveWaitlist = () => {
+    if (!currentMember) return;
+    if (!onWaitlist) {
+      showToast({ message: '您不在候补队列中', type: 'error' });
+      return;
+    }
+    leaveWaitlist(activity.id);
+    showToast({ message: '已退出候补', type: 'info' });
+  };
+
+  const handleSetReminder = (type: ReminderType) => {
+    if (!canSetReminder) {
+      showToast({ message: '报名后可设置提醒', type: 'error' });
+      return;
+    }
+    setReminder(activity.id, type);
+    const messages: Record<ReminderType, string> = {
+      none: '已关闭开场提醒',
+      '1day': '已设置提前1天提醒',
+      '1hour': '已设置提前1小时提醒',
+    };
+    showToast({ message: messages[type], type: 'info' });
   };
 
   const progressPercent = Math.round((activity.registeredCount / activity.capacity) * 100);
@@ -228,7 +325,7 @@ export default function ActivityDetail() {
             <Card>
               <CardContent className="p-6 space-y-5">
                 <div className="flex items-center gap-3 text-warm-brown-700">
-                  <Calendar className="w-5 h-5 text-warm-brown-500 shrink-0" />
+                  <CalendarDays className="w-5 h-5 text-warm-brown-500 shrink-0" />
                   <span>{activity.date}</span>
                 </div>
 
@@ -275,9 +372,9 @@ export default function ActivityDetail() {
                 <div className="flex items-center justify-between pt-2">
                   <span className="text-warm-brown-600">费用</span>
                   {activity.isFree ? (
-                    <span className="badge-free">免费</span>
+                    <Badge variant="free">免费</Badge>
                   ) : (
-                    <span className="badge-paid">¥{activity.price}</span>
+                    <Badge variant="paid">¥{activity.price}</Badge>
                   )}
                 </div>
 
@@ -286,20 +383,18 @@ export default function ActivityDetail() {
                     <Bell className="w-5 h-5 text-warm-brown-500 shrink-0" />
                     <span className="text-sm">开场提醒</span>
                   </div>
-                  <Toggle
-                    checked={reminderEnabled}
-                    onChange={() => {
-                      toggleReminder(activity.id);
-                      showToast({
-                        message: reminderEnabled ? '已关闭开场提醒' : '已开启开场提醒',
-                        type: 'info',
-                      });
-                    }}
-                    disabled={isEnded}
-                  />
+                  {canSetReminder ? (
+                    <ReminderSelect
+                      value={reminderType}
+                      onChange={handleSetReminder}
+                      disabled={isEnded}
+                    />
+                  ) : (
+                    <span className="text-xs text-warm-brown-400">报名后可设置提醒</span>
+                  )}
                 </div>
 
-                <div className="pt-2 space-y-3">
+                <div className="pt-2 space-y-3 border-t border-warm-brown-100">
                   {isRegistered ? (
                     <>
                       <div className="flex items-center justify-center gap-2 py-2 px-4 rounded-lg bg-forest-green-50 border border-forest-green-200 text-forest-green-700 text-sm">
@@ -316,14 +411,54 @@ export default function ActivityDetail() {
                         取消报名
                       </Button>
                     </>
+                  ) : isEnded ? (
+                    <Button
+                      size="lg"
+                      className="w-full"
+                      disabled
+                    >
+                      活动已结束
+                    </Button>
+                  ) : isFull ? (
+                    onWaitlist ? (
+                      <>
+                        <div className="flex items-center justify-center gap-2 py-2 px-4 rounded-lg bg-forest-green-50 border border-forest-green-200 text-forest-green-700 text-sm">
+                          <Check className="w-4 h-4" />
+                          <span>已加入候补，排名第{waitlistPosition}位</span>
+                        </div>
+                        <Button
+                          variant="secondary"
+                          size="lg"
+                          className="w-full"
+                          onClick={handleLeaveWaitlist}
+                        >
+                          退出候补
+                        </Button>
+                      </>
+                    ) : (
+                      <>
+                        <div className="flex items-center justify-center gap-2 py-2 px-4 rounded-lg bg-burnt-sienna-50 border border-burnt-sienna-200 text-burnt-sienna-700 text-sm">
+                          <span>活动已满员</span>
+                        </div>
+                        <Button
+                          size="lg"
+                          className="w-full bg-warm-brown text-white hover:bg-warm-brown-600"
+                          onClick={handleJoinWaitlist}
+                        >
+                          加入候补
+                        </Button>
+                        <p className="text-center text-xs text-warm-brown-500">
+                          有人取消报名时，将按候补顺序自动转正
+                        </p>
+                      </>
+                    )
                   ) : (
                     <Button
                       size="lg"
                       className="w-full"
                       onClick={handleRegister}
-                      disabled={isFull || isEnded}
                     >
-                      {isEnded ? '活动已结束' : isFull ? '名额已满' : '立即报名'}
+                      立即报名
                     </Button>
                   )}
                 </div>

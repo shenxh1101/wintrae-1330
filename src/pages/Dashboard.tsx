@@ -1,6 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useMemo } from "react";
 import {
   Calendar,
+  CalendarDays,
+  Clock,
+  Filter,
   Users,
   DollarSign,
   CheckCircle,
@@ -26,7 +29,8 @@ import {
 } from "recharts";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/Card";
 import { useAppStore } from "@/store";
-import type { ThemeDistribution } from "@/types";
+import type { ThemeDistribution, Statistics } from "@/types";
+import { cn } from "@/lib/utils";
 
 const PIE_COLORS = [
   "#8B6914",
@@ -36,6 +40,8 @@ const PIE_COLORS = [
   "#5E9F76",
   "#D18D6F",
 ];
+
+type DateRangeType = "all" | "month" | "quarter" | "custom";
 
 interface StatCardProps {
   icon: React.ElementType;
@@ -184,9 +190,56 @@ function renderCustomLabel({
   );
 }
 
+function getMonthRange(): { start: string; end: string } {
+  const now = new Date();
+  const start = new Date(now.getFullYear(), now.getMonth(), 1);
+  const end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+  return {
+    start: start.toISOString().slice(0, 10),
+    end: end.toISOString().slice(0, 10),
+  };
+}
+
+function getQuarterRange(): { start: string; end: string } {
+  const now = new Date();
+  const quarter = Math.floor(now.getMonth() / 3);
+  const start = new Date(now.getFullYear(), quarter * 3, 1);
+  const end = new Date(now.getFullYear(), quarter * 3 + 3, 0);
+  return {
+    start: start.toISOString().slice(0, 10),
+    end: end.toISOString().slice(0, 10),
+  };
+}
+
 export default function Dashboard() {
   const currentRole = useAppStore((state) => state.currentRole);
-  const statistics = useAppStore((state) => state.statistics);
+  const computeStatisticsByDateRange = useAppStore((state) => state.computeStatisticsByDateRange);
+
+  const [dateRangeType, setDateRangeType] = useState<DateRangeType>("all");
+  const [customStartDate, setCustomStartDate] = useState<string>("");
+  const [customEndDate, setCustomEndDate] = useState<string>("");
+
+  const statistics: Statistics = useMemo(() => {
+    switch (dateRangeType) {
+      case "all":
+        return computeStatisticsByDateRange();
+      case "month": {
+        const { start, end } = getMonthRange();
+        return computeStatisticsByDateRange(start, end);
+      }
+      case "quarter": {
+        const { start, end } = getQuarterRange();
+        return computeStatisticsByDateRange(start, end);
+      }
+      case "custom":
+        if (customStartDate || customEndDate) {
+          return computeStatisticsByDateRange(customStartDate, customEndDate);
+        }
+        return computeStatisticsByDateRange();
+      default:
+        return computeStatisticsByDateRange();
+    }
+  }, [dateRangeType, customStartDate, customEndDate, computeStatisticsByDateRange]);
 
   if (currentRole !== "staff") {
     return (
@@ -204,12 +257,74 @@ export default function Dashboard() {
 
   const last6MonthsRevenue = statistics.monthlyRevenue.slice(-6);
 
+  const dateRangeOptions: { key: DateRangeType; label: string; icon: React.ElementType }[] = [
+    { key: "all", label: "全部", icon: Filter },
+    { key: "month", label: "本月", icon: CalendarDays },
+    { key: "quarter", label: "本季度", icon: Calendar },
+    { key: "custom", label: "自定义", icon: Clock },
+  ];
+
   return (
     <div className="space-y-6 page-enter">
       <div className="animate-fade-in-down">
         <h1 className="text-2xl font-serif font-bold text-warm-brown-800 mb-1">数据看板</h1>
         <p className="text-warm-brown-600">书店活动运营数据概览</p>
       </div>
+
+      <Card className="animate-fade-in-up">
+        <CardContent className="p-4">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+            <div className="flex items-center gap-2 text-warm-brown-700">
+              <Filter className="w-5 h-5 text-warm-brown-500" />
+              <span className="font-medium">日期筛选：</span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {dateRangeOptions.map((option) => {
+                const Icon = option.icon;
+                const isActive = dateRangeType === option.key;
+                return (
+                  <button
+                    key={option.key}
+                    onClick={() => setDateRangeType(option.key)}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium transition-all duration-200",
+                      isActive
+                        ? "bg-warm-brown text-white shadow-warm-sm"
+                        : "bg-cream-50 text-warm-brown-700 hover:bg-cream-100 border border-warm-brown-100"
+                    )}
+                  >
+                    <Icon className="w-4 h-4" />
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+            {dateRangeType === "custom" && (
+              <div className="flex items-center gap-2 sm:ml-auto">
+                <div className="flex items-center gap-2">
+                  <Calendar className="w-4 h-4 text-warm-brown-500" />
+                  <input
+                    type="date"
+                    value={customStartDate}
+                    onChange={(e) => setCustomStartDate(e.target.value)}
+                    className="px-3 py-1.5 text-sm rounded-lg border border-warm-brown-200 bg-white text-warm-brown-700 focus:outline-none focus:ring-2 focus:ring-warm-brown-300 focus:border-warm-brown-400 transition-colors"
+                  />
+                </div>
+                <span className="text-warm-brown-500">至</span>
+                <div className="flex items-center gap-2">
+                  <Calendar className="w-4 h-4 text-warm-brown-500" />
+                  <input
+                    type="date"
+                    value={customEndDate}
+                    onChange={(e) => setCustomEndDate(e.target.value)}
+                    className="px-3 py-1.5 text-sm rounded-lg border border-warm-brown-200 bg-white text-warm-brown-700 focus:outline-none focus:ring-2 focus:ring-warm-brown-300 focus:border-warm-brown-400 transition-colors"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+        </CardContent>
+      </Card>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
         <StatCard
