@@ -8,6 +8,20 @@ export type UserRole = 'member' | 'staff';
 
 export type ReminderType = 'none' | '1day' | '1hour';
 
+export type PointTransactionType = 'register' | 'checkin' | 'cancel' | 'waitlist_convert' | 'manual_add' | 'manual_deduct' | 'other';
+
+export interface PointTransaction {
+  id: string;
+  memberId: string;
+  activityId: string;
+  activityTitle: string;
+  type: PointTransactionType;
+  points: number;
+  balance: number;
+  description?: string;
+  createdAt: string;
+}
+
 export interface Activity {
   id: string;
   title: string;
@@ -48,6 +62,7 @@ export interface Registration {
   registeredAt: string;
   isCheckedIn: boolean;
   checkedInAt?: string;
+  notes?: string;
 }
 
 export interface WaitlistItem {
@@ -81,6 +96,14 @@ export interface AttendanceTrend {
   rate: number;
 }
 
+export interface ActivityWithStats extends Activity {
+  registrationCount: number;
+  waitlistCount: number;
+  checkedInCount: number;
+  attendanceRate: number;
+  revenue: number;
+}
+
 export interface Statistics {
   totalActivities: number;
   totalRegistrations: number;
@@ -103,6 +126,7 @@ export interface AppState {
   currentMember: Member | null;
   registrations: Registration[];
   waitlist: WaitlistItem[];
+  pointTransactions: PointTransaction[];
   currentRole: UserRole;
   statistics: Statistics;
   activityReminderSettings: Record<string, ReminderType>;
@@ -125,6 +149,9 @@ export interface AppActions {
   promoteNextWaitlist: (activityId: string) => void;
   promoteWaitlistToRegistration: (waitlistId: string) => boolean;
   checkInByPhone: (activityId: string, phone: string) => Registration | null;
+  updateRegistration: (registrationId: string, data: Partial<{ memberName: string; memberPhone: string; notes: string }>) => boolean;
+  duplicateActivity: (activityId: string) => string | null;
+  addPointTransaction: (memberId: string, type: PointTransactionType, activityId: string, activityTitle: string, points: number, description: string) => void;
 }
 
 export interface AppSelectors {
@@ -144,6 +171,9 @@ export interface AppSelectors {
   getReminderType: (activityId: string) => ReminderType;
   getMemberReminders: (memberId: string) => ReminderGroup;
   searchRegistrations: (activityId: string, query: string) => Registration[];
+  getActivitiesWithStats: (startDate?: string, endDate?: string) => ActivityWithStats[];
+  getMemberPointTransactions: (memberId: string) => PointTransaction[];
+  getActivityById: (activityId: string) => Activity | undefined;
 }
 
 export type AppStore = AppState & AppActions & AppSelectors;

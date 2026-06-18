@@ -7,6 +7,9 @@ import type {
   WaitlistItem,
   ReminderType,
   ReminderGroup,
+  ActivityWithStats,
+  PointTransaction,
+  PointTransactionType,
 } from '@/types';
 import { mockActivities, mockMembers, mockRegistrations } from '@/data/mockData';
 
@@ -14,10 +17,43 @@ const STORAGE_KEY = 'bookstore-activity-data';
 
 const genId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
+const createPointTransaction = (
+  pointTransactions: PointTransaction[],
+  memberId: string,
+  type: PointTransactionType,
+  activityId: string,
+  activityTitle: string,
+  points: number,
+  description: string
+): PointTransaction[] => {
+  const memberTransactions = pointTransactions
+    .filter((t) => t.memberId === memberId)
+    .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+
+  const lastTransaction = memberTransactions[memberTransactions.length - 1];
+  const lastBalance = lastTransaction?.balance ?? 0;
+  const newBalance = lastBalance + points;
+
+  const newTransaction: PointTransaction = {
+    id: `pt-${genId()}`,
+    memberId,
+    type,
+    activityId,
+    activityTitle,
+    points,
+    balance: newBalance,
+    description,
+    createdAt: new Date().toISOString().replace('T', ' ').slice(0, 19),
+  };
+
+  return [...pointTransactions, newTransaction];
+};
+
 interface PersistedData {
   activities: Activity[];
   registrations: Registration[];
   waitlist: WaitlistItem[];
+  pointTransactions: PointTransaction[];
   members: typeof mockMembers;
   currentMemberId: string | null;
   currentRole: 'member' | 'staff';
@@ -46,9 +82,75 @@ const saveToStorage = (data: PersistedData) => {
 
 const persistedData = loadPersistedData();
 
+const generateMockPointTransactions = (): PointTransaction[] => {
+  const transactions: PointTransaction[] = [];
+  const now = new Date();
+  
+  const memberActivities: Record<string, { activityId: string; activityTitle: string; type: PointTransactionType; points: number; daysAgo: number; hour: number }[]> = {
+    'mem-001': [
+      { activityId: 'act-008', activityTitle: '明朝那些事儿：万历十五年', type: 'checkin', points: 50, daysAgo: 20, hour: 19 },
+      { activityId: 'act-008', activityTitle: '明朝那些事儿：万历十五年', type: 'register', points: 10, daysAgo: 30, hour: 16 },
+      { activityId: 'act-007', activityTitle: '中国书法入门：楷书临摹', type: 'checkin', points: 50, daysAgo: 11, hour: 14 },
+      { activityId: 'act-007', activityTitle: '中国书法入门：楷书临摹', type: 'register', points: 10, daysAgo: 25, hour: 11 },
+      { activityId: 'act-001', activityTitle: '《百年孤独》深度阅读沙龙', type: 'register', points: 10, daysAgo: 9, hour: 14 },
+      { activityId: 'act-003', activityTitle: '印象派油画入门体验课', type: 'register', points: 10, daysAgo: 18, hour: 11 },
+      { activityId: 'act-006', activityTitle: '创业者读书会：《从0到1》商业思维', type: 'register', points: 10, daysAgo: 4, hour: 17 },
+    ],
+    'mem-002': [
+      { activityId: 'act-007', activityTitle: '中国书法入门：楷书临摹', type: 'checkin', points: 50, daysAgo: 11, hour: 14 },
+      { activityId: 'act-004', activityTitle: '手冲咖啡品鉴与拉花初体验', type: 'checkin', points: 50, daysAgo: 4, hour: 15 },
+      { activityId: 'act-003', activityTitle: '印象派油画入门体验课', type: 'register', points: 10, daysAgo: 17, hour: 15 },
+      { activityId: 'act-004', activityTitle: '手冲咖啡品鉴与拉花初体验', type: 'register', points: 10, daysAgo: 7, hour: 14 },
+      { activityId: 'act-007', activityTitle: '中国书法入门：楷书临摹', type: 'register', points: 10, daysAgo: 22, hour: 9 },
+      { activityId: 'act-009', activityTitle: '日式手账本制作工作坊', type: 'register', points: 10, daysAgo: 3, hour: 10 },
+    ],
+    'mem-003': [
+      { activityId: 'act-008', activityTitle: '明朝那些事儿：万历十五年', type: 'checkin', points: 50, daysAgo: 20, hour: 19 },
+      { activityId: 'act-002', activityTitle: '唐宋八大家与中国古典散文', type: 'register', points: 10, daysAgo: 10, hour: 10 },
+      { activityId: 'act-006', activityTitle: '创业者读书会：《从0到1》商业思维', type: 'register', points: 10, daysAgo: 3, hour: 11 },
+      { activityId: 'act-008', activityTitle: '明朝那些事儿：万历十五年', type: 'register', points: 10, daysAgo: 28, hour: 14 },
+      { activityId: 'act-001', activityTitle: '《百年孤独》深度阅读沙龙', type: 'register', points: 10, daysAgo: 5, hour: 9 },
+    ],
+  };
+
+  Object.entries(memberActivities).forEach(([memberId, activities]) => {
+    let balance = 0;
+    const member = mockMembers.find(m => m.id === memberId);
+    if (member) balance = member.points;
+    
+    const sortedActivities = [...activities].sort((a, b) => 
+      (b.daysAgo * 24 + b.hour) - (a.daysAgo * 24 + a.hour)
+    );
+    
+    sortedActivities.forEach((act, index) => {
+      const date = new Date(now);
+      date.setDate(date.getDate() - act.daysAgo);
+      date.setHours(act.hour, Math.floor(Math.random() * 60), 0, 0);
+      
+      const balanceAfter = index === 0 ? balance : balance + act.points;
+      
+      transactions.push({
+        id: `pt-${genId()}`,
+        memberId,
+        activityId: act.activityId,
+        activityTitle: act.activityTitle,
+        type: act.type,
+        points: act.points,
+        balance: balanceAfter,
+        createdAt: date.toISOString().replace('T', ' ').slice(0, 19),
+      });
+      
+      balance = balanceAfter;
+    });
+  });
+
+  return transactions.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+};
+
 const initialActivities = persistedData?.activities ?? mockActivities;
 const initialRegistrations = persistedData?.registrations ?? mockRegistrations;
 const initialWaitlist = persistedData?.waitlist ?? [];
+const initialPointTransactions = persistedData?.pointTransactions ?? generateMockPointTransactions();
 const initialMembers = persistedData?.members ?? mockMembers;
 const initialCurrentRole = persistedData?.currentRole ?? 'member';
 const initialActivityReminderSettings = persistedData?.activityReminderSettings ?? {};
@@ -243,6 +345,62 @@ const computeStatisticsByDateRange = (
   return computeStatisticsBase(filteredActivities, filteredRegistrations, members);
 };
 
+const getActivitiesWithStats = (
+  activities: Activity[],
+  registrations: Registration[],
+  waitlist: WaitlistItem[],
+  startDate?: string,
+  endDate?: string
+): ActivityWithStats[] => {
+  const filteredActivities = filterActivitiesByDateRange(activities, startDate, endDate);
+
+  const registrationCountMap = new Map<string, number>();
+  const checkedInCountMap = new Map<string, number>();
+  const waitlistCountMap = new Map<string, number>();
+  const revenueMap = new Map<string, number>();
+
+  registrations.forEach((reg) => {
+    registrationCountMap.set(reg.activityId, (registrationCountMap.get(reg.activityId) || 0) + 1);
+    if (reg.isCheckedIn) {
+      checkedInCountMap.set(reg.activityId, (checkedInCountMap.get(reg.activityId) || 0) + 1);
+    }
+  });
+
+  waitlist.forEach((item) => {
+    if (!item.convertedToRegistration) {
+      waitlistCountMap.set(item.activityId, (waitlistCountMap.get(item.activityId) || 0) + 1);
+    }
+  });
+
+  const activityMap = new Map(activities.map((a) => [a.id, a]));
+  registrations.forEach((reg) => {
+    if (reg.isCheckedIn) {
+      const activity = activityMap.get(reg.activityId);
+      if (activity && !activity.isFree) {
+        const currentRevenue = revenueMap.get(reg.activityId) || 0;
+        revenueMap.set(reg.activityId, currentRevenue + (activity.price || 0));
+      }
+    }
+  });
+
+  return filteredActivities.map((activity) => {
+    const registrationCount = registrationCountMap.get(activity.id) || 0;
+    const checkedInCount = checkedInCountMap.get(activity.id) || 0;
+    const waitlistCount = waitlistCountMap.get(activity.id) || 0;
+    const revenue = revenueMap.get(activity.id) || 0;
+    const attendanceRate = registrationCount > 0 ? Math.round((checkedInCount / registrationCount) * 100) : 0;
+
+    return {
+      ...activity,
+      registrationCount,
+      waitlistCount,
+      checkedInCount,
+      attendanceRate,
+      revenue,
+    };
+  });
+};
+
 const syncedInitialActivities = syncActivitiesRegisteredCount(initialActivities, initialRegistrations);
 const syncedInitialMembers = syncMemberRegisteredActivities(initialMembers, initialRegistrations);
 const initialStatistics = computeStatistics(
@@ -259,6 +417,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
   currentMember: syncedInitialCurrentMember,
   registrations: initialRegistrations,
   waitlist: initialWaitlist,
+  pointTransactions: initialPointTransactions,
   currentRole: initialCurrentRole,
   statistics: initialStatistics,
   activityReminderSettings: initialActivityReminderSettings,
@@ -502,6 +661,10 @@ export const useAppStore = create<AppStore>((set, get) => ({
     );
   },
 
+  getActivityById: (activityId: string) => {
+    return get().activities.find((a) => a.id === activityId);
+  },
+
   toggleFavorite: (activityId: string) => {
     const { currentMember } = get();
     if (!currentMember) return;
@@ -520,7 +683,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
   },
 
   registerActivity: (activityId: string) => {
-    const { currentMember, activities, registrations, members } = get();
+    const { currentMember, activities, registrations, members, pointTransactions } = get();
     if (!currentMember) return;
 
     const activity = activities.find((a) => a.id === activityId);
@@ -550,6 +713,15 @@ export const useAppStore = create<AppStore>((set, get) => ({
     const updatedCurrentMember =
       newMembers.find((m) => m.id === currentMember.id) ?? currentMember;
     const newStatistics = computeStatistics(newActivities, newRegistrations, newMembers);
+    const newPointTransactions = createPointTransaction(
+      pointTransactions,
+      currentMember.id,
+      'register',
+      activityId,
+      activity.title,
+      10,
+      '报名活动成功'
+    );
 
     set({
       registrations: newRegistrations,
@@ -557,11 +729,12 @@ export const useAppStore = create<AppStore>((set, get) => ({
       members: newMembers,
       currentMember: updatedCurrentMember,
       statistics: newStatistics,
+      pointTransactions: newPointTransactions,
     });
   },
 
   cancelRegistration: (activityId: string) => {
-    const { currentMember, activities, registrations, members, waitlist } = get();
+    const { currentMember, activities, registrations, members, waitlist, pointTransactions } = get();
     if (!currentMember) return;
 
     const isRegistered = registrations.some(
@@ -577,6 +750,8 @@ export const useAppStore = create<AppStore>((set, get) => ({
     );
     let newWaitlist = waitlist;
     let newMembers = members;
+    let promotedMember: { id: string; name: string } | null = null;
+    let newPointTransactions = pointTransactions;
 
     const unconvertedWaitlistItems = waitlist
       .filter((w) => w.activityId === activityId && !w.convertedToRegistration)
@@ -594,6 +769,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
         isCheckedIn: false,
       };
       newRegistrations = [...newRegistrations, convertedRegistration];
+      promotedMember = { id: nextItem.memberId, name: nextItem.memberName };
 
       newWaitlist = waitlist.map((w) =>
         w.id === nextItem.id
@@ -612,6 +788,30 @@ export const useAppStore = create<AppStore>((set, get) => ({
       newMembers.find((m) => m.id === currentMember.id) ?? currentMember;
     const newStatistics = computeStatistics(newActivities, newRegistrations, newMembers);
 
+    if (activity) {
+      newPointTransactions = createPointTransaction(
+        newPointTransactions,
+        currentMember.id,
+        'cancel',
+        activityId,
+        activity.title,
+        -10,
+        '取消报名'
+      );
+
+      if (promotedMember) {
+        newPointTransactions = createPointTransaction(
+          newPointTransactions,
+          promotedMember.id,
+          'waitlist_convert',
+          activityId,
+          activity.title,
+          10,
+          '候补转正成功'
+        );
+      }
+    }
+
     set({
       registrations: newRegistrations,
       waitlist: newWaitlist,
@@ -619,6 +819,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
       members: newMembers,
       currentMember: updatedCurrentMember,
       statistics: newStatistics,
+      pointTransactions: newPointTransactions,
     });
   },
 
@@ -672,7 +873,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
   },
 
   promoteNextWaitlist: (activityId: string) => {
-    const { waitlist, registrations, activities, members } = get();
+    const { waitlist, registrations, activities, members, pointTransactions } = get();
 
     const unconvertedWaitlistItems = waitlist
       .filter((w) => w.activityId === activityId && !w.convertedToRegistration)
@@ -707,6 +908,20 @@ export const useAppStore = create<AppStore>((set, get) => ({
       newMembers.find((m) => m.id === get().currentMember?.id) ?? get().currentMember;
     const newStatistics = computeStatistics(newActivities, newRegistrations, newMembers);
 
+    let newPointTransactions = pointTransactions;
+    const activity = activities.find((a) => a.id === activityId);
+    if (activity) {
+      newPointTransactions = createPointTransaction(
+        newPointTransactions,
+        nextItem.memberId,
+        'waitlist_convert',
+        activityId,
+        activity.title,
+        10,
+        '候补转正成功'
+      );
+    }
+
     set({
       registrations: newRegistrations,
       waitlist: newWaitlist,
@@ -714,11 +929,12 @@ export const useAppStore = create<AppStore>((set, get) => ({
       members: newMembers,
       currentMember: updatedCurrentMember,
       statistics: newStatistics,
+      pointTransactions: newPointTransactions,
     });
   },
 
   promoteWaitlistToRegistration: (waitlistId: string): boolean => {
-    const { waitlist, activities, registrations, members } = get();
+    const { waitlist, activities, registrations, members, pointTransactions } = get();
     const entry = waitlist.find((w) => w.id === waitlistId);
     if (!entry || entry.convertedToRegistration) return false;
 
@@ -761,6 +977,15 @@ export const useAppStore = create<AppStore>((set, get) => ({
     const newRegistrations = [...registrations, newRegistration];
     const newActivities = syncActivitiesRegisteredCount(activities, newRegistrations);
     const newStatistics = computeStatistics(newActivities, newRegistrations, newMembers);
+    const newPointTransactions = createPointTransaction(
+      pointTransactions,
+      entry.memberId,
+      'waitlist_convert',
+      entry.activityId,
+      activity.title,
+      10,
+      '候补转正成功'
+    );
 
     set({
       waitlist: newWaitlist,
@@ -768,6 +993,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
       activities: newActivities,
       members: newMembers,
       statistics: newStatistics,
+      pointTransactions: newPointTransactions,
       currentMember:
         get().currentMember?.id === entry.memberId
           ? {
@@ -781,7 +1007,12 @@ export const useAppStore = create<AppStore>((set, get) => ({
   },
 
   toggleCheckIn: (registrationId: string) => {
-    const { activities, registrations, members } = get();
+    const { activities, registrations, members, addPointTransaction } = get();
+
+    const originalRegistration = registrations.find((r) => r.id === registrationId);
+    if (!originalRegistration) return;
+
+    const wasCheckedIn = originalRegistration.isCheckedIn;
 
     const newRegistrations = registrations.map((r) => {
       if (r.id !== registrationId) return r;
@@ -803,6 +1034,20 @@ export const useAppStore = create<AppStore>((set, get) => ({
       activities: newActivities,
       statistics: newStatistics,
     });
+
+    const activity = activities.find((a) => a.id === originalRegistration.activityId);
+    if (activity) {
+      const points = wasCheckedIn ? -50 : 50;
+      const description = wasCheckedIn ? '取消签到' : '签到到场';
+      addPointTransaction(
+        originalRegistration.memberId,
+        'checkin',
+        originalRegistration.activityId,
+        activity.title,
+        points,
+        description
+      );
+    }
   },
 
   checkInByPhone: (activityId: string, phone: string) => {
@@ -923,6 +1168,106 @@ export const useAppStore = create<AppStore>((set, get) => ({
       },
     }));
   },
+
+  updateRegistration: (registrationId: string, data: Partial<{ memberName: string; memberPhone: string; notes: string }>) => {
+    const { registrations, activities, members } = get();
+
+    const registration = registrations.find((r) => r.id === registrationId);
+    if (!registration) return false;
+
+    const newRegistrations = registrations.map((r) =>
+      r.id === registrationId ? { ...r, ...data } : r
+    );
+
+    const newActivities = syncActivitiesRegisteredCount(activities, newRegistrations);
+    const newStatistics = computeStatistics(newActivities, newRegistrations, members);
+
+    set({
+      registrations: newRegistrations,
+      activities: newActivities,
+      statistics: newStatistics,
+    });
+
+    return true;
+  },
+
+  duplicateActivity: (activityId: string) => {
+    const { activities, registrations, members } = get();
+
+    const activity = activities.find((a) => a.id === activityId);
+    if (!activity) return null;
+
+    const newActivityId = `act-${genId()}`;
+
+    const newActivity: Activity = {
+      ...activity,
+      id: newActivityId,
+      title: `${activity.title}（副本）`,
+      registeredCount: 0,
+      createdAt: new Date().toISOString().slice(0, 10),
+      status: 'upcoming',
+    };
+
+    const newActivities = [...activities, newActivity];
+    const newStatistics = computeStatistics(newActivities, registrations, members);
+
+    set({
+      activities: newActivities,
+      statistics: newStatistics,
+    });
+
+    return newActivityId;
+  },
+
+  addPointTransaction: (
+    memberId: string,
+    type: PointTransactionType,
+    activityId: string,
+    activityTitle: string,
+    points: number,
+    description: string
+  ) => {
+    const { pointTransactions, members } = get();
+
+    const member = members.find((m) => m.id === memberId);
+    if (!member) return;
+
+    const newPointTransactions = createPointTransaction(
+      pointTransactions,
+      memberId,
+      type,
+      activityId,
+      activityTitle,
+      points,
+      description
+    );
+
+    const newMembers = members.map((m) =>
+      m.id === memberId ? { ...m, points: m.points + points } : m
+    );
+
+    const newCurrentMember =
+      get().currentMember?.id === memberId
+        ? { ...get().currentMember!, points: get().currentMember!.points + points }
+        : get().currentMember;
+
+    set({
+      pointTransactions: newPointTransactions,
+      members: newMembers,
+      currentMember: newCurrentMember,
+    });
+  },
+
+  getMemberPointTransactions: (memberId: string) => {
+    return get()
+      .pointTransactions.filter((t) => t.memberId === memberId)
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  },
+
+  getActivitiesWithStats: (startDate?: string, endDate?: string) => {
+    const { activities, registrations, waitlist } = get();
+    return getActivitiesWithStats(activities, registrations, waitlist, startDate, endDate);
+  },
 }));
 
 useAppStore.subscribe((state) => {
@@ -930,6 +1275,7 @@ useAppStore.subscribe((state) => {
     activities: state.activities,
     registrations: state.registrations,
     waitlist: state.waitlist,
+    pointTransactions: state.pointTransactions,
     members: state.members,
     currentMemberId: state.currentMember?.id ?? null,
     currentRole: state.currentRole,

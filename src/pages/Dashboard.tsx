@@ -9,6 +9,9 @@ import {
   CheckCircle,
   TrendingUp,
   Lock,
+  FileText,
+  FileSpreadsheet,
+  Loader2,
 } from "lucide-react";
 import {
   PieChart,
@@ -28,8 +31,10 @@ import {
   ResponsiveContainer,
 } from "recharts";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/Card";
+import { Button } from "@/components/ui/Button";
+import { showToast } from "@/components/ui/Toast";
 import { useAppStore } from "@/store";
-import type { ThemeDistribution, Statistics } from "@/types";
+import type { ThemeDistribution, Statistics, ActivityWithStats, ActivityStatus } from "@/types";
 import { cn } from "@/lib/utils";
 
 const PIE_COLORS = [
@@ -211,13 +216,21 @@ function getQuarterRange(): { start: string; end: string } {
   };
 }
 
+const statusText: Record<ActivityStatus, string> = {
+  upcoming: "未开始",
+  ongoing: "进行中",
+  ended: "已结束",
+};
+
 export default function Dashboard() {
   const currentRole = useAppStore((state) => state.currentRole);
   const computeStatisticsByDateRange = useAppStore((state) => state.computeStatisticsByDateRange);
+  const getActivitiesWithStats = useAppStore((state) => state.getActivitiesWithStats);
 
   const [dateRangeType, setDateRangeType] = useState<DateRangeType>("all");
   const [customStartDate, setCustomStartDate] = useState<string>("");
   const [customEndDate, setCustomEndDate] = useState<string>("");
+  const [exporting, setExporting] = useState(false);
 
   const statistics: Statistics = useMemo(() => {
     switch (dateRangeType) {
@@ -240,6 +253,186 @@ export default function Dashboard() {
         return computeStatisticsByDateRange();
     }
   }, [dateRangeType, customStartDate, customEndDate, computeStatisticsByDateRange]);
+
+  const getDateRange = (): { startDate: string; endDate: string; displayStart: string; displayEnd: string } => {
+    let startDate = "";
+    let endDate = "";
+    let displayStart = "全部";
+    let displayEnd = "全部";
+
+    switch (dateRangeType) {
+      case "month": {
+        const range = getMonthRange();
+        startDate = range.start;
+        endDate = range.end;
+        displayStart = range.start;
+        displayEnd = range.end;
+        break;
+      }
+      case "quarter": {
+        const range = getQuarterRange();
+        startDate = range.start;
+        endDate = range.end;
+        displayStart = range.start;
+        displayEnd = range.end;
+        break;
+      }
+      case "custom": {
+        startDate = customStartDate;
+        endDate = customEndDate;
+        displayStart = customStartDate || "全部";
+        displayEnd = customEndDate || "全部";
+        break;
+      }
+    }
+
+    return { startDate, endDate, displayStart, displayEnd };
+  };
+
+  const getFileName = (ext: string): string => {
+    const { displayStart, displayEnd } = getDateRange();
+    const rangeStr = displayStart === "全部" && displayEnd === "全部" ? "全部" : `${displayStart}_${displayEnd}`;
+    return `活动数据统计_${rangeStr}.${ext}`;
+  };
+
+  const exportCSV = async () => {
+    const { startDate, endDate } = getDateRange();
+    const activities = getActivitiesWithStats(startDate, endDate);
+
+    if (activities.length === 0) {
+      showToast({ message: "当前筛选条件下没有数据可导出", type: "info" });
+      return;
+    }
+
+    setExporting(true);
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+
+      const headers = ['活动ID','活动标题','活动主题','活动日期','活动时间','活动地点',
+        '容量上限','报名人数','候补人数','已签到人数','到场率(%)','收入金额(元)',
+        '是否免费','活动价格','主持人','活动状态'];
+      
+      const rows = activities.map(a => [
+        a.id, a.title, a.theme, a.date, a.time, a.location,
+        a.capacity, a.registrationCount, a.waitlistCount, a.checkedInCount,
+        a.attendanceRate, a.revenue, a.isFree ? '免费' : '收费',
+        a.price || '', a.host, statusText[a.status]
+      ]);
+
+      const csvContent = [
+        headers.join(','),
+        ...rows.map(row => row.map(cell => {
+          const str = String(cell);
+          if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+            return `"${str.replace(/"/g, '""')}"`;
+          }
+          return str;
+        }).join(','))
+      ].join('\n');
+
+      const BOM = '\uFEFF';
+      const blob = new Blob([BOM + csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = getFileName('csv');
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+
+      showToast({ message: `导出成功，共 ${activities.length} 条活动数据`, type: "success" });
+    } catch (error) {
+      showToast({ message: "导出失败，请重试", type: "error" });
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const exportExcel = async () => {
+    const { startDate, endDate } = getDateRange();
+    const activities = getActivitiesWithStats(startDate, endDate);
+
+    if (activities.length === 0) {
+      showToast({ message: "当前筛选条件下没有数据可导出", type: "info" });
+      return;
+    }
+
+    setExporting(true);
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+
+      const headers = ['活动ID','活动标题','活动主题','活动日期','活动时间','活动地点',
+        '容量上限','报名人数','候补人数','已签到人数','到场率(%)','收入金额(元)',
+        '是否免费','活动价格','主持人','活动状态'];
+      
+      const rows = activities.map(a => [
+        a.id, a.title, a.theme, a.date, a.time, a.location,
+        a.capacity, a.registrationCount, a.waitlistCount, a.checkedInCount,
+        a.attendanceRate, a.revenue, a.isFree ? '免费' : '收费',
+        a.price || '', a.host, statusText[a.status]
+      ]);
+
+      const tableHtml = `
+        <table xmlns:x="urn:schemas-microsoft-com:office:excel">
+          <tr>
+            ${headers.map(h => `<th style="background-color: #8B6914; color: white; padding: 8px; text-align: left;">${h}</th>`).join('')}
+          </tr>
+          ${rows.map((row, idx) => `
+            <tr style="${idx % 2 === 0 ? 'background-color: #FAF0D4;' : 'background-color: white;'}">
+              ${row.map(cell => `<td style="padding: 8px; border: 1px solid #E8B13C;">${cell}</td>`).join('')}
+            </tr>
+          `).join('')}
+        </table>
+      `;
+
+      const html = `
+        <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+          <head>
+            <meta charset="UTF-8">
+            <!--[if gte mso 9]>
+            <xml>
+              <x:ExcelWorkbook>
+                <x:ExcelWorksheets>
+                  <x:ExcelWorksheet>
+                    <x:Name>活动数据</x:Name>
+                    <x:WorksheetOptions>
+                      <x:DisplayGridlines/>
+                    </x:WorksheetOptions>
+                  </x:ExcelWorksheet>
+                </x:ExcelWorksheets>
+              </x:ExcelWorkbook>
+            </xml>
+            <![endif]-->
+          </head>
+          <body>
+            ${tableHtml}
+          </body>
+        </html>
+      `;
+
+      const blob = new Blob([html], { type: 'application/vnd.ms-excel;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = getFileName('xls');
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+
+      showToast({ message: `导出成功，共 ${activities.length} 条活动数据`, type: "success" });
+    } catch (error) {
+      showToast({ message: "导出失败，请重试", type: "error" });
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const hasData = useMemo(() => {
+    const { startDate, endDate } = getDateRange();
+    return getActivitiesWithStats(startDate, endDate).length > 0;
+  }, [dateRangeType, customStartDate, customEndDate, getActivitiesWithStats]);
 
   if (currentRole !== "staff") {
     return (
@@ -273,55 +466,85 @@ export default function Dashboard() {
 
       <Card className="animate-fade-in-up">
         <CardContent className="p-4">
-          <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-            <div className="flex items-center gap-2 text-warm-brown-700">
-              <Filter className="w-5 h-5 text-warm-brown-500" />
-              <span className="font-medium">日期筛选：</span>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {dateRangeOptions.map((option) => {
-                const Icon = option.icon;
-                const isActive = dateRangeType === option.key;
-                return (
-                  <button
-                    key={option.key}
-                    onClick={() => setDateRangeType(option.key)}
-                    className={cn(
-                      "inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium transition-all duration-200",
-                      isActive
-                        ? "bg-warm-brown text-white shadow-warm-sm"
-                        : "bg-cream-50 text-warm-brown-700 hover:bg-cream-100 border border-warm-brown-100"
-                    )}
-                  >
-                    <Icon className="w-4 h-4" />
-                    {option.label}
-                  </button>
-                );
-              })}
-            </div>
-            {dateRangeType === "custom" && (
-              <div className="flex items-center gap-2 sm:ml-auto">
-                <div className="flex items-center gap-2">
-                  <Calendar className="w-4 h-4 text-warm-brown-500" />
-                  <input
-                    type="date"
-                    value={customStartDate}
-                    onChange={(e) => setCustomStartDate(e.target.value)}
-                    className="px-3 py-1.5 text-sm rounded-lg border border-warm-brown-200 bg-white text-warm-brown-700 focus:outline-none focus:ring-2 focus:ring-warm-brown-300 focus:border-warm-brown-400 transition-colors"
-                  />
-                </div>
-                <span className="text-warm-brown-500">至</span>
-                <div className="flex items-center gap-2">
-                  <Calendar className="w-4 h-4 text-warm-brown-500" />
-                  <input
-                    type="date"
-                    value={customEndDate}
-                    onChange={(e) => setCustomEndDate(e.target.value)}
-                    className="px-3 py-1.5 text-sm rounded-lg border border-warm-brown-200 bg-white text-warm-brown-700 focus:outline-none focus:ring-2 focus:ring-warm-brown-300 focus:border-warm-brown-400 transition-colors"
-                  />
-                </div>
+          <div className="flex flex-col lg:flex-row lg:items-center gap-4">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-4 flex-1">
+              <div className="flex items-center gap-2 text-warm-brown-700">
+                <Filter className="w-5 h-5 text-warm-brown-500" />
+                <span className="font-medium">日期筛选：</span>
               </div>
-            )}
+              <div className="flex flex-wrap gap-2">
+                {dateRangeOptions.map((option) => {
+                  const Icon = option.icon;
+                  const isActive = dateRangeType === option.key;
+                  return (
+                    <button
+                      key={option.key}
+                      onClick={() => setDateRangeType(option.key)}
+                      className={cn(
+                        "inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium transition-all duration-200",
+                        isActive
+                          ? "bg-warm-brown text-white shadow-warm-sm"
+                          : "bg-cream-50 text-warm-brown-700 hover:bg-cream-100 border border-warm-brown-100"
+                      )}
+                    >
+                      <Icon className="w-4 h-4" />
+                      {option.label}
+                    </button>
+                  );
+                })}
+              </div>
+              {dateRangeType === "custom" && (
+                <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2">
+                    <Calendar className="w-4 h-4 text-warm-brown-500" />
+                    <input
+                      type="date"
+                      value={customStartDate}
+                      onChange={(e) => setCustomStartDate(e.target.value)}
+                      className="px-3 py-1.5 text-sm rounded-lg border border-warm-brown-200 bg-white text-warm-brown-700 focus:outline-none focus:ring-2 focus:ring-warm-brown-300 focus:border-warm-brown-400 transition-colors"
+                    />
+                  </div>
+                  <span className="text-warm-brown-500">至</span>
+                  <div className="flex items-center gap-2">
+                    <Calendar className="w-4 h-4 text-warm-brown-500" />
+                    <input
+                      type="date"
+                      value={customEndDate}
+                      onChange={(e) => setCustomEndDate(e.target.value)}
+                      className="px-3 py-1.5 text-sm rounded-lg border border-warm-brown-200 bg-white text-warm-brown-700 focus:outline-none focus:ring-2 focus:ring-warm-brown-300 focus:border-warm-brown-400 transition-colors"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+            <div className="flex items-center gap-2 lg:ml-auto">
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={exportCSV}
+                disabled={!hasData || exporting}
+              >
+                {exporting ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <FileText className="w-4 h-4" />
+                )}
+                导出 CSV
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={exportExcel}
+                disabled={!hasData || exporting}
+              >
+                {exporting ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <FileSpreadsheet className="w-4 h-4" />
+                )}
+                导出 Excel
+              </Button>
+            </div>
           </div>
         </CardContent>
       </Card>

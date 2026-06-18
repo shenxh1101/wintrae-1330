@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Search,
@@ -16,6 +16,8 @@ import {
   QrCode,
   UserCheck,
   UserPlus,
+  Pencil,
+  Copy,
 } from 'lucide-react';
 import { useAppStore } from '@/store';
 import { Button } from '@/components/ui/Button';
@@ -75,6 +77,9 @@ export default function Management() {
     checkInByPhone,
     getActivityWaitlist,
     promoteWaitlistToRegistration,
+    updateRegistration,
+    duplicateActivity,
+    getActivityById,
   } = useAppStore();
 
   const [activeTab, setActiveTab] = useState<TabKey>('activities');
@@ -89,6 +94,16 @@ export default function Management() {
   const [showScanModal, setShowScanModal] = useState(false);
   const [showManualModal, setShowManualModal] = useState(false);
   const [manualPhone, setManualPhone] = useState('');
+
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [editingRegistration, setEditingRegistration] = useState<{
+    id: string;
+    memberName: string;
+    memberPhone: string;
+    notes: string;
+  } | null>(null);
+
+  const [duplicatedActivityId, setDuplicatedActivityId] = useState<string | null>(null);
 
   const isStaff = currentRole === 'staff';
 
@@ -280,6 +295,70 @@ export default function Management() {
     }
   };
 
+  const handleEditRegistration = (reg: typeof registrations[0]) => {
+    setEditingRegistration({
+      id: reg.id,
+      memberName: reg.memberName,
+      memberPhone: reg.memberPhone,
+      notes: reg.notes || '',
+    });
+    setShowEditModal(true);
+  };
+
+  const handleSaveEdit = () => {
+    if (!editingRegistration) return;
+
+    const success = updateRegistration(editingRegistration.id, {
+      memberName: editingRegistration.memberName,
+      memberPhone: editingRegistration.memberPhone,
+      notes: editingRegistration.notes,
+    });
+
+    if (success) {
+      showToast({ message: '更新成功', type: 'success' });
+      setShowEditModal(false);
+      setEditingRegistration(null);
+    } else {
+      showToast({ message: '更新失败，请重试', type: 'error' });
+    }
+  };
+
+  const handleDuplicateActivity = (activityId: string) => {
+    if (!confirm('确定要复制该活动吗？')) return;
+
+    const newActivityId = duplicateActivity(activityId);
+    if (newActivityId) {
+      showToast({ message: '活动复制成功，已跳转到创建页可微调', type: 'success' });
+      setDuplicatedActivityId(newActivityId);
+      setActiveTab('create');
+    } else {
+      showToast({ message: '复制失败，请重试', type: 'error' });
+    }
+  };
+
+  useEffect(() => {
+    if (duplicatedActivityId && activeTab === 'create') {
+      const activity = getActivityById(duplicatedActivityId);
+      if (activity) {
+        setFormData({
+          title: activity.title,
+          theme: activity.theme,
+          date: activity.date,
+          time: activity.time,
+          location: activity.location,
+          capacity: activity.capacity,
+          isFree: activity.isFree,
+          price: activity.price || 0,
+          host: activity.host,
+          books: [...activity.books],
+          posterUrl: activity.posterUrl,
+          description: activity.description,
+        });
+      }
+      setDuplicatedActivityId(null);
+    }
+  }, [duplicatedActivityId, activeTab, getActivityById]);
+
   if (!isStaff) {
     return (
       <div className="flex flex-col items-center justify-center py-20 animate-fade-in">
@@ -415,6 +494,14 @@ export default function Management() {
                             >
                               <Users className="w-3.5 h-3.5" />
                               查看报名
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => handleDuplicateActivity(activity.id)}
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                              复制
                             </Button>
                             <Button size="sm" variant="ghost">
                               <Edit className="w-3.5 h-3.5" />
@@ -563,6 +650,7 @@ export default function Management() {
                     <th className="text-left font-medium text-sm px-4 py-3.5">手机号</th>
                     <th className="text-left font-medium text-sm px-4 py-3.5">报名时间</th>
                     <th className="text-left font-medium text-sm px-4 py-3.5">签到状态</th>
+                    <th className="text-left font-medium text-sm px-4 py-3.5">备注</th>
                     <th className="text-left font-medium text-sm px-4 py-3.5">操作</th>
                   </tr>
                 </thead>
@@ -604,23 +692,38 @@ export default function Management() {
                         </Badge>
                       </td>
                       <td className="px-4 py-3">
-                        {reg.isCheckedIn ? (
-                          <Button size="sm" variant="ghost" onClick={() => toggleCheckIn(reg.id)}>
-                            <X className="w-3.5 h-3.5" />
-                            取消签到
+                        <span className="text-warm-brown-600 text-sm line-clamp-3">
+                          {reg.notes || '-'}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-2">
+                          {reg.isCheckedIn ? (
+                            <Button size="sm" variant="ghost" onClick={() => toggleCheckIn(reg.id)}>
+                              <X className="w-3.5 h-3.5" />
+                              取消签到
+                            </Button>
+                          ) : (
+                            <Button size="sm" variant="primary" onClick={() => toggleCheckIn(reg.id)}>
+                              <Check className="w-3.5 h-3.5" />
+                              签到
+                            </Button>
+                          )}
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => handleEditRegistration(reg)}
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                            编辑
                           </Button>
-                        ) : (
-                          <Button size="sm" variant="primary" onClick={() => toggleCheckIn(reg.id)}>
-                            <Check className="w-3.5 h-3.5" />
-                            签到
-                          </Button>
-                        )}
+                        </div>
                       </td>
                     </tr>
                   ))}
                   {activityRegistrations.length === 0 && (
                     <tr>
-                      <td colSpan={6} className="px-4 py-12 text-center text-warm-brown-500">
+                      <td colSpan={7} className="px-4 py-12 text-center text-warm-brown-500">
                         暂无报名数据
                       </td>
                     </tr>
@@ -1056,6 +1159,79 @@ export default function Management() {
             <Button variant="primary" onClick={handleManualCheckIn}>
               <UserCheck className="w-4 h-4" />
               确认签到
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        open={showEditModal}
+        onClose={() => {
+          setShowEditModal(false);
+          setEditingRegistration(null);
+        }}
+        title="编辑报名信息"
+      >
+        <div className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-warm-brown-700 mb-1.5">
+              会员姓名
+            </label>
+            <input
+              type="text"
+              value={editingRegistration?.memberName || ''}
+              onChange={(e) =>
+                setEditingRegistration((prev) =>
+                  prev ? { ...prev, memberName: e.target.value } : prev
+                )
+              }
+              className="w-full px-4 py-2.5 rounded-lg border border-warm-brown-200 bg-white text-warm-brown-800 focus:outline-none focus:ring-2 focus:ring-warm-brown-400 focus:border-warm-brown-400 transition-all duration-200"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-warm-brown-700 mb-1.5">
+              手机号
+            </label>
+            <input
+              type="text"
+              value={editingRegistration?.memberPhone || ''}
+              onChange={(e) =>
+                setEditingRegistration((prev) =>
+                  prev ? { ...prev, memberPhone: e.target.value } : prev
+                )
+              }
+              className="w-full px-4 py-2.5 rounded-lg border border-warm-brown-200 bg-white text-warm-brown-800 focus:outline-none focus:ring-2 focus:ring-warm-brown-400 focus:border-warm-brown-400 transition-all duration-200"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-warm-brown-700 mb-1.5">
+              备注
+            </label>
+            <textarea
+              rows={4}
+              value={editingRegistration?.notes || ''}
+              onChange={(e) =>
+                setEditingRegistration((prev) =>
+                  prev ? { ...prev, notes: e.target.value } : prev
+                )
+              }
+              placeholder="请输入备注信息（可选）"
+              className="w-full px-4 py-3 rounded-lg border border-warm-brown-200 bg-white text-warm-brown-800 placeholder:text-warm-brown-400 focus:outline-none focus:ring-2 focus:ring-warm-brown-400 focus:border-warm-brown-400 transition-all duration-200 resize-none"
+            />
+          </div>
+          <div className="flex items-center justify-end gap-3 pt-2">
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setShowEditModal(false);
+                setEditingRegistration(null);
+              }}
+            >
+              取消
+            </Button>
+            <Button variant="primary" onClick={handleSaveEdit}>
+              <Check className="w-4 h-4" />
+              保存
             </Button>
           </div>
         </div>

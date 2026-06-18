@@ -49,6 +49,17 @@
   }
 }
 
+@layer utilities {
+  .line-clamp-3 {
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    white-space: normal;
+    word-break: break-word;
+  }
+}
+
 @layer components {
   .card-hover {
     @apply transition-all duration-300 ease-out hover:shadow-warm-lg hover:-translate-y-1;

@@ -20,11 +20,17 @@ import {
   ChevronRight,
   UserCircle,
   Bell,
+  Wallet,
+  CheckCircle,
+  XCircle,
+  ArrowRightCircle,
+  Coins,
+  TrendingUp,
 } from "lucide-react";
-import type { ActivityStatus, MemberLevel, Activity, ReminderType } from "@/types";
+import type { ActivityStatus, MemberLevel, Activity, ReminderType, PointTransaction, PointTransactionType } from "@/types";
 import { cn } from "@/lib/utils";
 
-type TabType = "registrations" | "favorites" | "reminders";
+type TabType = "registrations" | "favorites" | "reminders" | "points";
 type StatusFilter = "all" | ActivityStatus;
 
 const statusText: Record<ActivityStatus, string> = {
@@ -650,6 +656,204 @@ function RemindersTab() {
   );
 }
 
+const typeFilterMap: Record<string, PointTransactionType[]> = {
+  all: [],
+  register: ['register'],
+  checkin: ['checkin'],
+  cancel: ['cancel'],
+  waitlist: ['waitlist_convert'],
+};
+
+const typeConfig: Record<PointTransactionType, { icon: typeof Ticket; label: string; filterKey: string }> = {
+  register: { icon: Ticket, label: '报名成功', filterKey: 'register' },
+  checkin: { icon: CheckCircle, label: '签到成功', filterKey: 'checkin' },
+  cancel: { icon: XCircle, label: '取消报名', filterKey: 'cancel' },
+  waitlist_convert: { icon: ArrowRightCircle, label: '候补转正', filterKey: 'waitlist' },
+  manual_add: { icon: Coins, label: '系统赠送', filterKey: 'other' },
+  manual_deduct: { icon: Coins, label: '系统扣除', filterKey: 'other' },
+  other: { icon: Coins, label: '其他', filterKey: 'other' },
+};
+
+function PointsTab() {
+  const currentMember = useAppStore((s) => s.currentMember);
+  const getMemberPointTransactions = useAppStore((s) => s.getMemberPointTransactions);
+  const [typeFilter, setTypeFilter] = useState<string>('all');
+
+  const transactions = useMemo(() => {
+    if (!currentMember) return [];
+    return getMemberPointTransactions(currentMember.id);
+  }, [currentMember, getMemberPointTransactions]);
+
+  const filteredTransactions = useMemo(() => {
+    const filterTypes = typeFilterMap[typeFilter];
+    if (filterTypes.length === 0) return transactions;
+    return transactions.filter((t) => filterTypes.includes(t.type));
+  }, [transactions, typeFilter]);
+
+  const { currentPoints, todayPoints, totalPoints } = useMemo(() => {
+    if (!currentMember) return { currentPoints: 0, todayPoints: 0, totalPoints: 0 };
+    
+    const today = new Date().toISOString().slice(0, 10);
+    const todayTxns = transactions.filter((t) => t.createdAt.slice(0, 10) === today);
+    const todayPoints = todayTxns.reduce((sum, t) => sum + t.points, 0);
+    const totalPoints = transactions.filter((t) => t.points > 0).reduce((sum, t) => sum + t.points, 0);
+    
+    return {
+      currentPoints: currentMember.points,
+      todayPoints,
+      totalPoints,
+    };
+  }, [currentMember, transactions]);
+
+  if (!currentMember) return null;
+
+  const filterButtons = [
+    { key: 'all', label: '全部' },
+    { key: 'register', label: '报名(+10)' },
+    { key: 'checkin', label: '签到(+50)' },
+    { key: 'cancel', label: '取消报名(-10)' },
+    { key: 'waitlist', label: '候补转正(+10)' },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <Card className="overflow-hidden bg-gradient-to-br from-amber-50 to-amber-100 border-amber-200">
+        <CardContent className="p-6">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
+            <div className="text-center sm:text-left">
+              <div className="flex items-center justify-center sm:justify-start gap-2 mb-2">
+                <Coins className="w-5 h-5 text-amber-500" />
+                <span className="text-sm text-warm-brown-600">当前积分</span>
+              </div>
+              <p className="font-serif text-4xl font-bold text-amber-600">
+                {currentPoints.toLocaleString()}
+              </p>
+              <p className="text-xs text-warm-brown-500 mt-1">可用积分</p>
+            </div>
+            <div className="text-center">
+              <div className="flex items-center justify-center gap-2 mb-2">
+                <TrendingUp className={`w-5 h-5 ${todayPoints >= 0 ? 'text-green-500' : 'text-red-500'}`} />
+                <span className="text-sm text-warm-brown-600">今日获得</span>
+              </div>
+              <p className={`font-serif text-3xl font-bold ${todayPoints >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                {todayPoints >= 0 ? '+' : ''}{todayPoints}
+              </p>
+              <p className="text-xs text-warm-brown-500 mt-1">今日积分变化</p>
+            </div>
+            <div className="text-center sm:text-right">
+              <div className="flex items-center justify-center sm:justify-end gap-2 mb-2">
+                <Trophy className="w-5 h-5 text-amber-500" />
+                <span className="text-sm text-warm-brown-600">累计获得</span>
+              </div>
+              <p className="font-serif text-3xl font-bold text-warm-brown-800">
+                {totalPoints.toLocaleString()}
+              </p>
+              <p className="text-xs text-warm-brown-500 mt-1">历史总积分</p>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <div className="space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <h2 className="font-serif text-xl font-semibold text-warm-brown-800">
+            积分流水
+            <span className="ml-2 text-sm font-normal text-warm-brown-500">
+              共 {filteredTransactions.length} 条记录
+            </span>
+          </h2>
+          <div className="flex flex-wrap gap-2">
+            {filterButtons.map((btn) => (
+              <button
+                key={btn.key}
+                onClick={() => setTypeFilter(btn.key)}
+                className={cn(
+                  'px-3 py-1.5 text-sm rounded-full transition-all duration-200',
+                  typeFilter === btn.key
+                    ? 'bg-warm-brown text-white shadow-warm-sm'
+                    : 'bg-cream-100 text-warm-brown-600 hover:bg-cream-200'
+                )}
+              >
+                {btn.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {filteredTransactions.length === 0 ? (
+          <Card>
+            <CardContent className="py-16 text-center">
+              <Coins className="w-16 h-16 mx-auto text-warm-brown-300 mb-4" />
+              <p className="text-warm-brown-600 font-medium">暂无积分流水</p>
+              <p className="text-sm text-warm-brown-400 mt-1">报名参与活动即可获得积分奖励</p>
+            </CardContent>
+          </Card>
+        ) : (
+          <div className="space-y-3">
+            {filteredTransactions.map((txn) => {
+              const config = typeConfig[txn.type] || typeConfig.other;
+              const Icon = config.icon;
+              const isPositive = txn.points > 0;
+
+              return (
+                <Card
+                  key={txn.id}
+                  className="overflow-hidden hover:shadow-warm-md transition-all duration-200 cursor-pointer group"
+                >
+                  <CardContent className="p-4">
+                    <div className="flex items-center gap-4">
+                      <div className={cn(
+                        'w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0',
+                        isPositive ? 'bg-green-50' : 'bg-red-50'
+                      )}>
+                        <Icon className={cn(
+                          'w-6 h-6',
+                          isPositive ? 'text-green-500' : 'text-red-500'
+                        )} />
+                      </div>
+
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2 mb-1">
+                          <span className="text-sm font-medium text-warm-brown-600">
+                            {config.label}
+                          </span>
+                        </div>
+                        <h3 className="font-serif text-lg font-semibold text-warm-brown-800 truncate mb-1">
+                          {txn.activityTitle}
+                        </h3>
+                        <p className="text-xs text-warm-brown-500">
+                          {txn.createdAt.replace('T', ' ').slice(0, 16)}
+                        </p>
+                        {txn.description && (
+                          <p className="text-xs text-warm-brown-400 mt-1">
+                            {txn.description}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="text-right flex-shrink-0">
+                        <p className={cn(
+                          'font-serif text-2xl font-bold',
+                          isPositive ? 'text-green-600' : 'text-red-600'
+                        )}>
+                          {isPositive ? '+' : ''}{txn.points}
+                        </p>
+                        <p className="text-xs text-warm-brown-500 mt-1">
+                          余额 {txn.balance}
+                        </p>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function MemberCenter() {
   const [activeTab, setActiveTab] = useState<TabType>("registrations");
 
@@ -657,6 +861,7 @@ export default function MemberCenter() {
     { key: "registrations", label: "我的报名", icon: Ticket },
     { key: "favorites", label: "我的收藏", icon: Heart },
     { key: "reminders", label: "我的提醒", icon: Bell },
+    { key: "points", label: "积分流水", icon: Wallet },
   ];
 
   return (
@@ -693,6 +898,7 @@ export default function MemberCenter() {
       {activeTab === "registrations" && <RegistrationsTab />}
       {activeTab === "favorites" && <FavoritesTab />}
       {activeTab === "reminders" && <RemindersTab />}
+      {activeTab === "points" && <PointsTab />}
     </div>
   );
 }
