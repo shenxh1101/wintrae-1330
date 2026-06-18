@@ -1,0 +1,103 @@
+export type ActivityTheme = '文学阅读' | '人文历史' | '艺术美学' | '生活方式' | '亲子共读' | '商业思维';
+
+export type ActivityStatus = 'upcoming' | 'ongoing' | 'ended';
+
+export type MemberLevel = '普通会员' | '银卡会员' | '金卡会员';
+
+export type UserRole = 'member' | 'staff';
+
+export interface Activity {
+  id: string;
+  title: string;
+  theme: ActivityTheme;
+  description: string;
+  date: string;
+  time: string;
+  location: string;
+  capacity: number;
+  registeredCount: number;
+  isFree: boolean;
+  price?: number;
+  posterUrl: string;
+  host: string;
+  books: string[];
+  createdAt: string;
+  status: ActivityStatus;
+}
+
+export interface Member {
+  id: string;
+  name: string;
+  phone: string;
+  avatar: string;
+  level: MemberLevel;
+  totalParticipations: number;
+  points: number;
+  favoriteActivities: string[];
+  registeredActivities: string[];
+}
+
+export interface Registration {
+  id: string;
+  activityId: string;
+  memberId: string;
+  memberName: string;
+  memberPhone: string;
+  registeredAt: string;
+  isCheckedIn: boolean;
+  checkedInAt?: string;
+}
+
+export interface ThemeDistribution {
+  theme: string;
+  count: number;
+}
+
+export interface MemberRanking {
+  name: string;
+  count: number;
+}
+
+export interface MonthlyRevenue {
+  month: string;
+  revenue: number;
+}
+
+export interface AttendanceTrend {
+  date: string;
+  rate: number;
+}
+
+export interface Statistics {
+  totalActivities: number;
+  totalRegistrations: number;
+  totalRevenue: number;
+  avgAttendanceRate: number;
+  themeDistribution: ThemeDistribution[];
+  memberRanking: MemberRanking[];
+  monthlyRevenue: MonthlyRevenue[];
+  attendanceTrend: AttendanceTrend[];
+}
+
+export interface AppState {
+  activities: Activity[];
+  members: Member[];
+  currentMember: Member | null;
+  registrations: Registration[];
+  currentRole: UserRole;
+  statistics: Statistics;
+  activityReminders: Record<string, boolean>;
+}
+
+export interface AppActions {
+  toggleFavorite: (activityId: string) => void;
+  registerActivity: (activityId: string) => void;
+  cancelRegistration: (activityId: string) => void;
+  toggleCheckIn: (registrationId: string) => void;
+  createActivity: (activity: Omit<Activity, 'id' | 'createdAt' | 'registeredCount' | 'status'>) => void;
+  setCurrentRole: (role: UserRole) => void;
+  setCurrentMember: (memberId: string) => void;
+  toggleReminder: (activityId: string) => void;
+}
+
+export type AppStore = AppState & AppActions;
