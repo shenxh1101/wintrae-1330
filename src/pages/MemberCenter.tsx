@@ -1,4 +1,5 @@
 import { useState, useMemo } from "react";
+import { useNavigate } from "react-router-dom";
 import { Card, CardContent } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { Tag } from "@/components/ui/Tag";
@@ -16,11 +17,12 @@ import {
   Clock,
   ChevronRight,
   UserCircle,
+  Bell,
 } from "lucide-react";
 import type { ActivityStatus, MemberLevel } from "@/types";
 import { cn } from "@/lib/utils";
 
-type TabType = "registrations" | "favorites";
+type TabType = "registrations" | "favorites" | "reminders";
 type StatusFilter = "all" | ActivityStatus;
 
 const statusText: Record<ActivityStatus, string> = {
@@ -207,12 +209,17 @@ function RegistrationItem({
     isCheckedIn: boolean;
   };
 }) {
+  const navigate = useNavigate();
   const cancelRegistration = useAppStore((s) => s.cancelRegistration);
   const [showConfirm, setShowConfirm] = useState(false);
 
   const handleCancel = () => {
     cancelRegistration(activity.id);
     setShowConfirm(false);
+  };
+
+  const handleDetail = () => {
+    navigate(`/activity/${activity.id}`);
   };
 
   return (
@@ -291,7 +298,7 @@ function RegistrationItem({
                   </Button>
                 </div>
               )}
-              <Button variant="secondary" size="sm">
+              <Button variant="secondary" size="sm" onClick={handleDetail}>
                 详情
                 <ChevronRight className="w-4 h-4" />
               </Button>
@@ -430,12 +437,98 @@ function FavoritesTab() {
   );
 }
 
+function RemindersTab() {
+  const navigate = useNavigate();
+  const activities = useAppStore((s) => s.activities);
+  const activityReminders = useAppStore((s) => s.activityReminders);
+  const toggleReminder = useAppStore((s) => s.toggleReminder);
+
+  const reminderActivities = useMemo(() => {
+    return activities.filter((a) => activityReminders[a.id] === true);
+  }, [activities, activityReminders]);
+
+  const handleDetail = (activityId: string) => {
+    navigate(`/activity/${activityId}`);
+  };
+
+  return (
+    <div className="space-y-4">
+      <h2 className="font-serif text-xl font-semibold text-warm-brown-800">
+        我的提醒
+        <span className="ml-2 text-sm font-normal text-warm-brown-500">
+          共 {reminderActivities.length} 个活动
+        </span>
+      </h2>
+
+      {reminderActivities.length === 0 ? (
+        <Card>
+          <CardContent className="py-16 text-center">
+            <Bell className="w-16 h-16 mx-auto text-warm-brown-300 mb-4" />
+            <p className="text-warm-brown-600 font-medium">暂无提醒活动</p>
+            <p className="text-sm text-warm-brown-400 mt-1">开启活动提醒，不错过精彩活动</p>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="space-y-4">
+          {reminderActivities.map((activity) => (
+            <Card key={activity.id} className="overflow-hidden">
+              <div className="flex flex-col sm:flex-row">
+                <div className="sm:w-40 flex-shrink-0">
+                  <img
+                    src={activity.posterUrl}
+                    alt={activity.title}
+                    className="w-full h-32 sm:h-full object-cover"
+                  />
+                </div>
+                <div className="flex-1 p-5 flex flex-col sm:flex-row sm:items-center gap-4">
+                  <div className="flex-1 min-w-0">
+                    <h3 className="font-serif text-lg font-semibold text-warm-brown-800 leading-snug mb-2 truncate">
+                      {activity.title}
+                    </h3>
+                    <div className="flex flex-wrap items-center gap-2 mb-3">
+                      <Tag>{activity.theme}</Tag>
+                    </div>
+                    <div className="flex items-center gap-1.5 text-sm text-warm-brown-600">
+                      <Calendar className="w-3.5 h-3.5 text-warm-brown-500 flex-shrink-0" />
+                      <span>{activity.date} {activity.time}</span>
+                    </div>
+                  </div>
+
+                  <div className="flex sm:flex-col items-center sm:items-end gap-3 sm:gap-2 sm:pl-4 sm:border-l sm:border-warm-brown-100">
+                    <Badge variant={activity.status}>
+                      {statusText[activity.status]}
+                    </Badge>
+                    <div className="flex gap-2">
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        onClick={() => toggleReminder(activity.id)}
+                      >
+                        取消提醒
+                      </Button>
+                      <Button variant="secondary" size="sm" onClick={() => handleDetail(activity.id)}>
+                        详情
+                        <ChevronRight className="w-4 h-4" />
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </Card>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function MemberCenter() {
   const [activeTab, setActiveTab] = useState<TabType>("registrations");
 
   const tabs: { key: TabType; label: string; icon: typeof Ticket }[] = [
     { key: "registrations", label: "我的报名", icon: Ticket },
     { key: "favorites", label: "我的收藏", icon: Heart },
+    { key: "reminders", label: "我的提醒", icon: Bell },
   ];
 
   return (
@@ -469,7 +562,9 @@ export default function MemberCenter() {
         </div>
       </div>
 
-      {activeTab === "registrations" ? <RegistrationsTab /> : <FavoritesTab />}
+      {activeTab === "registrations" && <RegistrationsTab />}
+      {activeTab === "favorites" && <FavoritesTab />}
+      {activeTab === "reminders" && <RemindersTab />}
     </div>
   );
 }

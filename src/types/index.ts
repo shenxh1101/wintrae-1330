@@ -95,9 +95,23 @@ export interface AppActions {
   cancelRegistration: (activityId: string) => void;
   toggleCheckIn: (registrationId: string) => void;
   createActivity: (activity: Omit<Activity, 'id' | 'createdAt' | 'registeredCount' | 'status'>) => void;
+  updateActivity: (id: string, data: Partial<Omit<Activity, 'id' | 'createdAt' | 'registeredCount'>>) => void;
+  deleteActivity: (id: string) => void;
   setCurrentRole: (role: UserRole) => void;
   setCurrentMember: (memberId: string) => void;
   toggleReminder: (activityId: string) => void;
 }
 
-export type AppStore = AppState & AppActions;
+export interface AppSelectors {
+  getActivityRegistrations: (activityId: string) => Registration[];
+  getActivityRegisteredCount: (activityId: string) => number;
+  computeStatistics: () => Statistics;
+  getThemeDistribution: () => ThemeDistribution[];
+  getMemberRanking: () => MemberRanking[];
+  getTotalRevenue: () => number;
+  getAvgAttendanceRate: () => number;
+  getMonthlyRevenue: () => MonthlyRevenue[];
+  getAttendanceTrend: () => AttendanceTrend[];
+}
+
+export type AppStore = AppState & AppActions & AppSelectors;
